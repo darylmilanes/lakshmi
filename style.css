@@ -43,7 +43,15 @@ nav button{flex:1;min-height:50px;padding:3px 0;font-size:10.5px;border-radius:1
 nav svg{margin-bottom:3px}
 .pageTitle{min-height:38px}
 .pageTitle button{margin-left:-9px}
-section,article,.record{margin:7px 0;padding:10px 12px;background:white;border:1px solid var(--line);border-radius:28px}
+section,article{margin:7px 0;padding:10px 12px}
+article.row{margin:0;padding:10px 8px}
+article.row+article.row,.trend .row+.row,section:not(:has(>details))+section:not(:has(>details),.hero,.line,.saleLine){border-top:1px solid var(--line)}
+.trend .row{padding-block:7px}
+.grid.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.metrics article{padding:10px 8px}
+.metrics article:nth-child(n+3){border-top:1px solid var(--line)}
+@media(min-width:760px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.metrics article:nth-child(n+3){border-top:0}}
+section:has(>details),section.login,section.line,section.saleLine,.grid article:has(>button),.record{margin:7px 0;padding:10px 12px;background:white;border:1px solid var(--line);border-radius:28px}
 .record{width:100%;text-align:left;font-weight:400;color:var(--ink);min-height:48px}
 .record svg{transform:rotate(-90deg);width:16px;color:var(--muted)}
 .record small,article small{margin-top:2px}

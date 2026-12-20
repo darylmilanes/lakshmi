@@ -16,7 +16,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
@@ -123,7 +123,25 @@ const row=(title,detail='',action='')=>{
  return '<article class="row"><div class="grow"><strong>'+h(title)+'</strong><small>'+h(detail)+'</small></div>'+action+'</article>'
 }
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
-function go(p){modal.close();page=p;draw();scrollTo(0,0);main.focus?.({preventScroll:true})}
+let dashboardY=0,cashExpanded=false
+function resetDashboard(){
+ main.innerHTML=''
+ dashboardY=0
+ cashExpanded=false
+ page='Home'
+ scrollTo(0,0)
+}
+function go(p){
+ if(page==='Home'){
+  dashboardY=window.scrollY||0
+  cashExpanded=main.querySelector?.('#dashboardCash')?.open||false
+ }
+ modal.close()
+ page=p
+ draw()
+ main.focus?.({preventScroll:true})
+ scrollTo(0,p==='Home'?dashboardY:0)
+}
 async function refreshApp(){
  if(!navigator.onLine){modal.close();toast('Connect to refresh');return}
  const loading=document.createElement('dialog')
@@ -216,7 +234,7 @@ function openSandbox(key=sampleKey){
  const {list,actor}=empty?{list:[],actor:'demo'}:readSandbox(localStorage,key)
  stop?.();stop=null
  modal.close()
- practice=true;recovery=false;synced=false;localKey=key;uid=actor;page='Home'
+ practice=true;recovery=false;synced=false;localKey=key;uid=actor;resetDashboard()
  period={from:'',to:todayLocal()}
  load(list)
 }
@@ -259,7 +277,7 @@ function accountDialog(register){
 }
 function login(){
  recovery=false
- synced=false;uid=null;practice=false;events=[];s=null;page='Home';modal.close();$('header').innerHTML=$('nav').innerHTML=''
+ synced=false;uid=null;practice=false;events=[];s=null;resetDashboard();modal.close();$('header').innerHTML=$('nav').innerHTML=''
  const form=cloud?'<form id="credentials" novalidate>'+
   field('email','Email','','email','required autocomplete="username" autocapitalize="none"')+
   field('password','Password','','password','required autocomplete="current-password"')+
@@ -329,6 +347,8 @@ function draw(){
  if(s.name&&!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.filter(p=>!recovery||p!=='Drafts').map(p=>btn(icon(p)+pageLabel(p),()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
+ const cashPanel=page==='Home'&&main.querySelector?.('#dashboardCash')
+ if(cashPanel)cashExpanded=cashPanel.open
  const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=sandbox+setup+(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(pageLabel(page))+'</h1></div>'+views[page]()
 }
 const schemas={
@@ -618,7 +638,7 @@ function dashboard(){
  const trend=Object.entries(f.months).sort().slice(-12)
  const max=Math.max(1,...trend.map(([,n])=>Math.abs(n)))
  const tiles=[['Net sales',f.revenue],['Gross profit',f.gross],['Cash position',f.cash],['Inventory value',f.inventory]]
- return rangeButton()+btn('Reports',()=>go('Reports'))+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" aria-label="Sales magnitude" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+displayDate(period.to)+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
+ return rangeButton()+btn('Reports',()=>go('Reports'))+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid metrics">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section class="trend"><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" aria-label="Sales magnitude" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details id="dashboardCash" '+(cashExpanded?'open':'')+'><summary>Cash accounts · '+displayDate(period.to)+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
 }
 let selected=reports[0]
 function statement(title,table,dates=period){
@@ -754,7 +774,7 @@ function restoreDialog(){
   const f=modal.querySelector('input[type=file]').files[0]
   const b=await recover(await f.arrayBuffer(),d.secret)
   check(await ask('Open '+b.state.name+' · '+b.events.length+' events · '+b.state.entries.length+' journals · '+b.created+'?'),'Cancelled')
-  stop?.();recovery=true;practice=false;uid=Object.keys(b.state.admins)[0];page='Home';load(b.events)
+  stop?.();recovery=true;practice=false;uid=Object.keys(b.state.admins)[0];resetDashboard();load(b.events)
  },'Verify and open')
 }
 function historyView(){
@@ -789,6 +809,7 @@ if(config)connect((user,api)=>{
  if(recovery||practice)return
  if(!user){login();return}
  period={from:'',to:todayLocal()}
+ if(uid!==user.uid)resetDashboard()
  synced=false;s=null;events=[];modal.close();main.innerHTML='<section role="status">Synchronizing…</section>'
  uid=user.uid;practice=false
  const key='lakshmi.cache.'+config.projectId+'.'+uid

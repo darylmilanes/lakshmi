@@ -1,4 +1,4 @@
-# Lakshmi Books · v3.3.4
+# Lakshmi Books · v3.3.5
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Sandbox uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in Sandbox.
 
