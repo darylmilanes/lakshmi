@@ -523,7 +523,7 @@ function inventory(){
 const summaries={Inventory:inventory}
 for(const group of Object.keys(groups)){
  modules.push(group)
- views[group]=()=>'<section>'+groups[group].map(k=>btn(k,()=>operation(k),'active')).join(' ')+'</section>'+summaries[group]()+'<h2>Approved activity</h2>'+activity(group)
+ views[group]=()=>'<section class="actions">'+groups[group].map(k=>btn(k,()=>operation(k),'active')).join(' ')+'</section>'+summaries[group]()+'<h2>Approved activity</h2>'+activity(group)
 }
 Object.assign(choices,{
  financial:()=>options(s,'Financial account'),toFund:()=>options(s,'Financial account'),asset:'Asset',equity:'Equity',
@@ -714,7 +714,7 @@ function historyView(){
  }
  modal.querySelector('select').onchange=show;show()
 }
-views.Data=()=>'<section>'+btn('Export encrypted backup',backupDialog,'primary')+(!practice&&!recovery&&uid?btn('Restore backup',restoreDialog):'')+btn('Configuration history',historyView)+'</section>'+btn('CSV import and export',()=>go('Products'))
+views.Data=()=>'<section class="actions">'+btn('Export encrypted backup',backupDialog,'primary')+(!practice&&!recovery&&uid?btn('Restore backup',restoreDialog):'')+btn('Configuration history',historyView)+'</section>'+btn('CSV import and export',()=>go('Products'))
 window.addEventListener('storage',e=>{
  if(practice&&e.key===localKey&&e.newValue){
   const list=JSON.parse(e.newValue)
