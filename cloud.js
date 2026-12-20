@@ -4,8 +4,7 @@ export async function connect(ready){
  const [base,a,f]=await Promise.all(['app','auth','firestore'].map(sdk))
  const app=base.initializeApp(config), auth=a.getAuth(app), db=f.getFirestore(app)
  const events=f.collection(db,'events'),head=f.doc(db,'books/main')
- a.onAuthStateChanged(auth,user=>ready(user))
- return {
+ const api={
  login:(email,password)=>a.signInWithEmailAndPassword(auth,email,password),
  reset:email=>a.sendPasswordResetEmail(auth,email),
  logout:()=>a.signOut(auth),
@@ -20,4 +19,6 @@ export async function connect(ready){
  t.set(head,{seq,last:ref.id})
  })
  }
+ a.onAuthStateChanged(auth,user=>ready(user,api))
+ return api
 }

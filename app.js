@@ -1,7 +1,7 @@
 import config from './config.js'
 import {connect} from './cloud.js'
-import {apply,replay,check} from './engine.js'
-const version='1.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
+const version='1.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -35,21 +35,24 @@ const row=(title,detail='',action='')=>'<article class="row"><div class="grow"><
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0)}
 function menu(){
- dialog('Lakshmi · v'+version,menus.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');await navigator.serviceWorker.getRegistration().then(r=>r?.update());location.reload()})+btn('Sign out',logout))
+ dialog('Lakshmi · v'+version,(s.name?Object.entries({Workspace:['Home','Team','Drafts','Configuration'],Controls:['Approvals','Policies','Audit'],Accounting:['Journal','Ledger']}).map(([label,items])=>'<details '+(items.includes(page)?'open':'')+'><summary>'+label+'</summary>'+items.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'</details>').join(''):'')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()
+ const worker=reg?.installing
+ if(worker)await new Promise(resolve=>{worker.onstatechange=()=>{if(['activated','redundant'].includes(worker.state))resolve()}})
+ location.reload()})+btn('Sign out',logout))
  modal.className='menu'
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
 navigator.serviceWorker?.register('./sw.js')
 const localKey='lakshmi.practice'
 async function send(kind,data){
- const event={actor:uid,kind,data,at:Date.now()}
+ const event={actor:uid,kind,data,at:Date.now(),seq:events.length+1,id:crypto.randomUUID()}
  apply(replay(events),event)
  if(practice){
  check((JSON.parse(localStorage.getItem(localKey)||'[]')).length===events.length,'Refresh to see recent changes')
  const next=[...events,{...event,id:crypto.randomUUID(),at:Date.now(),seq:events.length+1}]
  localStorage.setItem(localKey,JSON.stringify(next));load(next)
- }else{check(navigator.onLine&&cloud,'Connect to submit');await cloud.append(event,events.length)}
- toast('Saved')
+ }else{check(navigator.onLine&&cloud,'Connect to submit');await cloud.append({actor:uid,kind,data},events.length)}
+ toast(kind==='Vote'?'Decision recorded':kind==='Setup'?'Workspace created':'Activity recorded')
 }
 function load(list){events=list;s=replay(events);draw()}
 function login(){
@@ -57,7 +60,7 @@ function login(){
  main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error"></p>'+(config?'<form>'+field('email','Email','','email')+field('password','Password','','password')+'<button class="primary">Sign in</button>'+btn('Reset password',async()=>{await cloud.reset($('[name=email]').value);toast('Check your inbox')})+'</form>':'<p>Shared workspace awaits Firebase setup.</p>')+btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+'<small>Practice data stays in this browser.</small></section>'
  if($('form'))$('form').onsubmit=async e=>{e.preventDefault();try{await cloud.login(e.target.email.value,e.target.password.value)}catch(err){error(err)}}
 }
-async function logout(){stop?.();if(cloud)await cloud.logout();login()}
+async function logout(){stop?.();if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
 const dbp=new Promise((resolve,reject)=>{const r=indexedDB.open('lakshmi.notes',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
 async function draftStore(value){
  const db=await dbp,key=(practice?'local':config.projectId)+':'+uid
@@ -68,20 +71,23 @@ function note(d={},id=-1){
 }
 async function drafts(){
  const a=await draftStore()
- if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>note(d,i))+btn('Delete',async()=>{if(confirm('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
+ if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>d.journal?entry(d.journal):note(d,i))+btn('Delete',async()=>{if(confirm('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
 }
 function team(){
- return btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
+ return (practice?'<small>Practice only · switch users to test approvals.</small>':'')+btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
 }
 function admin(id='',name=''){
  dialog('Administrator',field('uid',practice?'Practice ID':'Firebase user UID',id,'text',id?'readonly':'required')+field('name','Full name',name)+field('status','Access','Active',id?['Active','Remove']:['Active']),d=>send('Administrator',d))
 }
 function home(){
- return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators</section><div class="grid">'+menus.slice(1).map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
+ const volume=s.entries.reduce((sum,j)=>sum+cents(j.amount),0)
+ 
+ return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators<p>'+s.entries.length+' posted journals · Debits '+money(volume)+' · Credits '+money(volume)+'</p></section><div class="grid">'+['Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
 }
 const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
 function draw(){
  if(!uid||!s)return
+ if(s.name&&!Object.hasOwn(s.admins,uid))modal.close()
  if(!modal.open)actions=[]
  $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(practice?'Practice':'Shared')+'</small>'
  $('nav').innerHTML=''
@@ -125,15 +131,16 @@ function decision(r){
  let controls=''
  if(r.state==='Pending'){
  if(uid===r.actor)controls=btn('Follow up',async()=>{await send('Reminder',{id:r.id});modal.close();draw()})
- else if(!r.votes.includes(uid)&&r.eligible.includes(uid)){
+ else if(!r.votes.includes(uid)&&eligibleNow(s,r,uid)){
  controls=btn('Reject',()=>dialog('Reject request',field('reason','Reason'),d=>vote('Reject',d.reason),'Reject'),'danger')+btn('Approve',async()=>{await vote('Approve');modal.close();draw()},'primary')
  }
  }else if(uid===r.actor&&r.state!=='Approved'){
  controls=btn('Revise and resubmit',()=>revise(r),'primary')
  }
- dialog(r.kind+' · '+r.state,describe(r.data)+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
+ dialog(r.kind+' · '+r.state,(r.kind==='Journal'?describe({...r.data,lines:null})+journalDetails(r.data):describe(r.data))+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
 }
 function revise(r){
+ if(r.kind==='Journal')return entry(r.data)
  if(schemas[r.kind])return edit(r.kind,r.data)
  if(r.kind==='Administrator')return admin(r.data.uid,r.data.name)
  if(r.kind==='Exception')return exception(r.data)
@@ -148,11 +155,63 @@ function exception(d={}){
 }
 views.Policies=()=>'<section>All eligible administrators approve in any order unless a policy applies. Requesters and identified beneficiaries cannot vote.</section>'+btn('New policy',()=>policy(),'primary')+btn('Temporary absence',()=>exception())+Object.values(s.policies).map(p=>row(p.target,(+p.count||'All')+' votes from '+p.threshold,btn('Edit',()=>policy(p)))).join('')+Object.values(s.exceptions).map(x=>row(s.admins[x.absent],x.reason+' · '+x.until)).join('')
 views.Audit=()=>s.audit.slice().reverse().map(e=>row('#'+e.seq+' · '+(e.invalid?'Ignored invalid event':e.kind),new Date(e.at).toLocaleString()+' · '+(s.admins[e.actor]||'Former administrator'),btn('Details',()=>dialog('Event #'+e.seq,'<p>'+h(JSON.stringify(e))+'</p>')))).join('')
+schemas.Account={name:'Account name',code:'Unique account code',type:['Classification',['Asset','Liability','Equity','Revenue','Cost of sales','Expense']]}
+menus.push('Journal','Ledger')
+tabs.splice(2,0,'Ledger')
+const money=n=>s.currency+' '+(n/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const accounts=()=>Object.values(s.records.Account||{}).sort((a,b)=>a.code.localeCompare(b.code))
+const accountName=id=>{const a=s.records.Account?.[id];return a?a.code+' · '+a.name:'Unknown'}
+function entry(d={}){
+ if(accounts().length<2)return dialog('Chart of accounts','Add and approve two accounts first.'+btn('Add account',()=>edit('Account'),'active'))
+ const today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
+ function line(l={}){
+ return '<section class="line">'+field('account','Account',l.account,accounts().map(a=>[a.key,accountName(a.key)]))+'<div class="row">'+['debit','credit'].map(k=>field(k,k==='debit'?'Debit':'Credit',l[k],'number','step=".01" min="0" inputmode="decimal"')).join('')+btn('×',e=>{},'danger remove','Remove line')+'</div></section>'
+ }
+ function read(){
+ const form=modal.querySelector('form')
+ return {name:form.elements.namedItem('name').value,date:form.date.value,beneficiary:form.beneficiary.value,lines:[...form.querySelectorAll('.line')].map(l=>Object.fromEntries([...l.querySelectorAll('input,select')].map(x=>[x.name,x.value])))}
+ }
+ function update(){
+ const x=read(),sum=k=>x.lines.reduce((a,l)=>a+Math.round(Number(l[k])*100),0)
+ $('#total').textContent='Debit '+money(sum('debit'))+' · Credit '+money(sum('credit'))
+ }
+ dialog('Journal entry',field('date','Posting date',d.date||today,'date')+field('name','Description',d.name)+field('beneficiary','Personal beneficiary',d.beneficiary,[['','None'],...Object.entries(s.admins)],'')+'<div id="lines">'+(d.lines||[{},{}]).map(line).join('')+'</div>'+btn('+ Line',()=>{$('#lines').insertAdjacentHTML('beforeend',line());update()})+btn('Save draft',async()=>{
+ const a=await draftStore(),journal=read();a.push({name:journal.name||'Journal draft',journal});await draftStore(a);modal.close();toast('Saved on device');draw()
+ })+'<p id="total"></p>',async()=>{
+ const x=read()
+ x.amount=(totals(s,x)/100).toFixed(2)
+ await send('Journal',x)
+ },'Submit')
+ $('#lines').onclick=e=>{if(e.target.closest('.remove')){e.target.closest('.line').remove();update()}}
+ modal.querySelector('form').oninput=update;update()
+}
+function journalDetails(j){
+ return j.lines.map(l=>row(accountName(l.account),(+l.debit?'Debit ':'Credit ')+money(cents(+l.debit?l.debit:l.credit)))).join('')
+}
+views.Journal=()=>btn('New entry',()=>entry(),'primary')+btn('Chart of accounts',()=>go('Ledger'))+(s.entries.slice().reverse().map(j=>row(j.number+' · '+j.name,j.date+' · '+money(cents(j.amount)),btn('View',()=>dialog(j.number,journalDetails(j))))).join('')||'<section>No approved entries yet.</section>')
+function ledger(){
+ const items=accounts().map(a=>{
+ let balance=0
+ const list=s.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).flatMap(j=>j.lines.filter(l=>l.account===a.key).map(l=>{
+ const delta=cents(l.debit)-cents(l.credit);balance+=delta
+ return row(j.date+' · '+j.number+' · '+j.name,(delta>0?'Dr ':'Cr ')+money(Math.abs(delta))+' · Balance '+money(Math.abs(balance))+(balance<0?' Cr':' Dr'))
+ }))
+ return '<section><details><summary>'+h(accountName(a.key))+'<small>'+h(a.type)+' · '+money(Math.abs(balance))+(balance<0?' Cr':' Dr')+'</small></summary>'+btn('Edit account',()=>edit('Account',a))+list.join('')+'</details></section>'
+ })
+ return btn('New entry',()=>entry(),'primary')+btn('Journal',()=>go('Journal'))+btn('+ Account',()=>edit('Account'))+'<h2>Chart of accounts</h2>'+ (items.join('')||'<section>Add your accounts to begin.</section>')
+}
+views.Ledger=ledger
 window.ononline=window.onoffline=()=>draw()
 login()
-if(config)connect(user=>{
+if(config)connect((user,api)=>{
+ cloud=api
  stop?.()
- if(!user)return login()
+ if(!user){if(!practice)login();return}
  uid=user.uid;practice=false
- stop=cloud.watch(load,error)
+ const key='lakshmi.cache.'+config.projectId+'.'+uid
+ if(!navigator.onLine&&localStorage.getItem(key))load(JSON.parse(localStorage.getItem(key)))
+ stop=cloud.watch(list=>{
+   load(list)
+   try{localStorage.setItem(key,JSON.stringify(list))}catch{localStorage.removeItem(key);toast('Offline snapshot unavailable')}
+ },err=>{localStorage.removeItem(key);login();error(err)})
 }).then(c=>cloud=c).catch(error)

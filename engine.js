@@ -3,11 +3,13 @@ export const valid=s=>typeof s==='string'&&!!s.trim()&&s.length<=150
 export function change(s,{kind,data:d}){
  check(valid(d.name),'Name required')
  if(kind==='Administrator'){
+ check(['Remove','Active'].includes(d.status)&&typeof d.uid==='string')
  check(/^[A-Za-z0-9_-]{1,128}$/.test(d.uid)&&!(d.uid in Object.prototype),'Invalid user ID')
  if(d.status==='Remove'){check(Object.keys(s.admins).length>1);delete s.admins[d.uid]}
  else s.admins[d.uid]=d.name
  }else{
- check(['Business','Contributor','Responsibility','Financial account','Sales channel','Settings'].includes(kind)&&valid(d.key)&&!(d.key in Object.prototype))
+ check(['Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Account'].includes(kind)&&valid(d.key)&&!(d.key in Object.prototype))
+ if(kind==='Account'){check(valid(d.type)&&valid(d.code));check(/^[A-Za-z0-9-]{1,18}$/.test(d.code)&&!Object.values(s.records.Account||{}).some(a=>a.key!==d.key&&a.code===d.code),'Use a unique account code');const old=s.records.Account?.[d.key];if(old&&s.entries.some(j=>j.lines.some(l=>l.account===d.key)))check(old.type===d.type&&old.code===d.code,'Posted account codes and types are locked')}
  const list={...s.records[kind],[d.key]:d}
  if(kind==='Contributor'){
  check(Number.isFinite(+d.capital)&&+d.capital>=0)
@@ -17,10 +19,14 @@ export function change(s,{kind,data:d}){
  s.records[kind]=list
  }
 }
-const types=['Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Journal']
+const types=['Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
 function enact(s,e){
  const d=e.data
- if(e.kind==='Policy'){
+ if(e.kind==='Journal'){
+ const total=totals(s,d)
+ check(total===cents(d.amount),'Journal total mismatch')
+ s.entries.push({...d,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')})
+ }else if(e.kind==='Policy'){
  check(types.includes(d.target)&&!['Policy','Exception','Administrator'].includes(d.target))
  check(/^\d+$/.test(d.count)&&+d.count<=Object.keys(s.admins).length-1&&Number.isFinite(+d.threshold)&&+d.threshold>=0)
  s.policies[d.target]=d
@@ -30,9 +36,13 @@ function enact(s,e){
  }else change(s,e)
 }
 function validate(s,e){
+ check(typeof e.data?.name==='string'||e.kind==='Policy'||e.kind==='Exception')
  check(types.includes(e.kind)&&e.data&&typeof e.data==='object')
- const copy={...s,records:{...s.records},admins:{...s.admins},policies:{...s.policies},exceptions:{...s.exceptions}}
+ const copy={...s,entries:[...s.entries],records:{...s.records},admins:{...s.admins},policies:{...s.policies},exceptions:{...s.exceptions}}
  enact(copy,e)
+}
+export function eligibleNow(s,e,uid){
+ try{return voters(s,{...e,at:Date.now()}).eligible.includes(uid)}catch{return false}
 }
 function voters(s,e){
  const d=e.data,policy=s.policies[e.kind]
@@ -41,11 +51,12 @@ function voters(s,e){
  const amount=+(d.amount??d.capital??0)
  let required=policy&&amount>=+policy.threshold&&+policy.count?+policy.count:eligible.length
  check(eligible.length>=required&&required>0,'No eligible quorum. Check beneficiaries and policy.')
- if(others.length!==eligible.length)check(eligible.length>=2,'An exception needs at least two independent approvals')
+ if(others.length!==eligible.length){required=Math.max(2,required);check(eligible.length>=2,'An exception needs at least two independent approvals')}
  return {eligible,required}
 }
 export function apply(s,e){
  const {actor,kind,data:d}=e
+ check(typeof kind==='string'&&d&&typeof d==='object'&&!Array.isArray(d))
  check(valid(actor)&&!(actor in Object.prototype))
  if(!s.name){
  check(kind==='Setup'&&valid(d.name)&&valid(d.person)&&/^[A-Z]{3}$/.test(d.currency))
@@ -53,7 +64,7 @@ export function apply(s,e){
  }
  check(Object.hasOwn(s.admins,actor),'Active administrator required')
  if(kind==='Vote'||kind==='Reminder'){
- const r=s.requests[d.id]
+ const r=Object.hasOwn(s.requests,d.id)?s.requests[d.id]:null
  check(r?.state==='Pending','No longer pending')
  if(kind==='Reminder'){check(actor===r.actor);r.followup=e.at;return}
  const {eligible,required}=voters(s,{...r,at:e.at})
@@ -80,13 +91,32 @@ export function apply(s,e){
  enact(s,e);s.started=true;return
  }
  check(kind!=='Exception'||d.absent!==actor)
+ if(kind==='Journal')check(!d.beneficiary||Object.hasOwn(s.admins,d.beneficiary),'Choose an active beneficiary')
  const rules=voters(s,e)
  s.requests[e.id]={...e,...rules,state:'Pending',votes:[]}
 }
 export function replay(events){
- const s={admins:{},records:{},requests:{},exceptions:{},policies:{},audit:[]}
+ const s={entries:[],admins:{},records:{},requests:{},exceptions:{},policies:{},audit:[]}
  for(const e of events){
  try{apply(s,e);s.audit.push(e)}catch{s.audit.push({...e,invalid:true})}
  }
  return s
+}
+export function cents(x){
+ check(/^\d{1,12}(\.\d{1,2})?$/.test(String(x||'0')),'Enter a nonnegative amount with up to two decimals')
+ return Math.round(Number(x||0)*100)
+}
+export function totals(s,d){
+ check(valid(d.name)&&/^\d{4}-\d\d-\d\d$/.test(d.date)&&new Date(d.date).toISOString().slice(0,10)===d.date,'Check date and description')
+ let dr=0,cr=0
+ const accounts=new Set()
+ for(const l of d.lines){
+ check(Object.hasOwn(s.records.Account||{},l.account),'Choose an approved account')
+ accounts.add(l.account)
+ const debit=cents(l.debit),credit=cents(l.credit)
+ check((debit>0)!==(credit>0),'Enter a debit or credit on each line')
+ dr+=debit;cr+=credit
+ }
+ check(dr===cr&&dr>0&&Number.isSafeInteger(dr)&&accounts.size>=2,'Use at least two accounts with equal debits and credits')
+ return dr
 }
