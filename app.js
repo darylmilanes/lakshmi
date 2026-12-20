@@ -1,3 +1,4 @@
+import {bounds,closeChecks} from './finance.js'
 import {cashLines,reconcile} from './finance.js'
 import {report,reports} from './finance.js'
 import {pdf,csv} from './export.js'
@@ -6,7 +7,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -267,6 +268,7 @@ function operation(k,d={}){
  const sale=groups.Sales.includes(k)||k==='Online order'
  const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
  dialog(k,body+(sale?'<div id="basket">'+(d.items||[{}]).map(saleLine).join('')+'</div>'+btn('+ Product',()=>{$('#basket').insertAdjacentHTML('beforeend',saleLine());estimate()}):'')+'<div id="outstanding"></div><p id="estimate"></p>',async x=>{
+  if(k==='Close period')Object.assign(x,closeChecks(s,bounds(x.frequency,x.date)))
   if(isCount(k)){x.pending=new FormData(form).getAll('unmatched');delete x.unmatched;const r=reconcile(s,x);Object.assign(x,{book:r.book,variance:r.variance,transit:r.transit,amount:(Math.abs(r.variance)/100).toFixed(2)})}
   if(k==='Adjust variance'){const r=Object.values(s.reviews).find(v=>v.id===x.review);x.amount=(Math.abs(r.remaining)/100).toFixed(2);x.date=r.date}
   if(k==='Physical count'){
@@ -292,6 +294,7 @@ function operation(k,d={}){
   }
  }
  if(sale)$('#basket').onclick=e=>{if(e.target.closest('.cut')){e.target.closest('.saleLine').remove();estimate()}}
+ if(k==='Close period'){form.oninput=()=>closePreview(form);closePreview(form);return}
  if(isCount(k)){form.oninput=e=>recPreview(form,k,['financial','date'].includes(e.target.name));recPreview(form,k,true)}else{form.oninput=estimate;estimate()}
  if(k==='Adjust variance'){form.date.readOnly=true;form.review.onchange=()=>{const r=Object.values(s.reviews).find(v=>v.id===form.review.value);if(r)form.date.value=r.date}}
 }
@@ -397,6 +400,16 @@ summaries.Reconciliation=()=>'<h2>Latest checks</h2>'+rows(s,'Financial account'
  const overdue=Date.parse(todayLocal())-Date.parse(r.date)>=7*86400000
  return row(a.name,r.date+' · '+(r.remaining?money(r.remaining)+' difference':'Balanced')+(overdue?' · Review due':''),r.remaining?btn('Adjust',()=>operation('Adjust variance',{date:r.date,review:r.id}),'warn'):'')
 }).join('')+'<h2>Inventory discrepancies</h2>'+(s.operations||[]).filter(o=>o.kind==='Physical count'&&o.movements.length).map(o=>row(o.data.sku+' · '+o.data.date,'Count '+o.data.quantity+' · Change '+o.movements[0].qty+' · '+money(o.movements[0].value))).join('')
+Object.assign(labels,{frequency:'Period containing selected date',periodId:'Locked period',reason:'Reason or review notes'})
+choices.frequency=['Monthly','Quarterly','Annual']
+choices.periodId=()=>Object.values(s.closed||{}).map(p=>[p.id,p.frequency+' · '+p.from+' – '+p.to])
+function closePreview(form){
+ const x=Object.fromEntries(new FormData(form))
+ if(!x.frequency||!x.date)return
+ const p=bounds(x.frequency,x.date),info=closeChecks(s,p)
+ $('#estimate').textContent=p.from+' – '+p.to+' · '+info.entries+' journals · '+info.waiting+' pending · '+info.unresolved+' unresolved'
+}
+summaries.Closing=()=>'<h2>Locked periods</h2><small>Each overlapping lock requires its own approved reopening.</small>'+Object.values(s.closed||{}).map(p=>row(p.frequency,p.from+' – '+p.to,btn('Reopen',()=>operation('Reopen period',{periodId:p.id})))).join('')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

@@ -1,3 +1,4 @@
+import {within} from './finance.js'
 import {operate,kinds} from './ops.js'
 export const check=(ok,message='Invalid entry')=>{if(!ok)throw Error(message)}
 export const valid=s=>typeof s==='string'&&!!s.trim()&&s.length<=150
@@ -22,6 +23,7 @@ export function change(s,{kind,data:d}){
 }
 const types=()=>[...kinds(),'Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
 function enact(s,e){
+ if(e.data.date&&!['Close period','Reopen period'].includes(e.kind))check(!Object.values(s.closed||{}).some(p=>within(e.data.date,p)),'Period locked. Request reopening first.')
  if(kinds().includes(e.kind))return operate(s,e)
  const d=e.data
  if(e.kind==='Journal'){

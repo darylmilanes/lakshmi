@@ -85,3 +85,18 @@ export function reconcile(s,d){
  const actual=Math.round(Number(d.actual)*100)
  return {actual,book,transit,variance:actual+transit-book,valid:pending.length===d.pending.length}
 }
+
+export function bounds(frequency,date){
+ const width={Monthly:1,Quarterly:3,Annual:12}[frequency]
+ if(!width||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Choose a period')
+ const year=date.slice(0,4),month=Math.floor((Number(date.slice(5,7))-1)/width)*width
+ const from=year+'-'+String(month+1).padStart(2,'0')+'-01'
+ return {from,to:new Date(Date.UTC(+year,month+width,0)).toISOString().slice(0,10)}
+}
+export const within=(date,p)=>date>=p.from&&date<=p.to
+export function closeChecks(s,p){
+ const waiting=Object.values(s.requests||{}).filter(r=>r.state==='Pending'&&within(r.data.date,p)&&!['Close period','Reopen period'].includes(r.kind))
+ const unresolved=Object.values(s.reviews||{}).filter(r=>r.remaining&&within(r.date,p))
+ const entries=s.entries.filter(j=>within(j.date,p))
+ return {waiting:waiting.length,unresolved:unresolved.length,entries:entries.length,last:entries.at(-1)?.id||''}
+}

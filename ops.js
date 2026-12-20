@@ -1,4 +1,4 @@
-import {reconcile} from './finance.js'
+import {reconcile,bounds,closeChecks} from './finance.js'
 import {check,cents,valid,totals} from './engine.js'
 
 export const catalog={
@@ -220,6 +220,15 @@ function transact(s,e){
   if(review.remaining>0)post(asset,d.offset,amount)
   else post(d.offset,asset,amount)
   s.reviews={...s.reviews,[review.financial]:{...review,remaining:0}}
+ }else if(k==='Close period'){
+  const p=bounds(d.frequency,d.date),checks=closeChecks(s,p)
+  check(!Object.values(s.closed||{}).some(x=>x.from===p.from&&x.to===p.to),'Already closed')
+  check(!checks.waiting&&!checks.unresolved,'Resolve pending activity and variances first')
+  check(checks.entries===d.entries&&checks.last===d.last,'Period changed. Review again.')
+  s.closed={...s.closed,[e.id]:{...p,frequency:d.frequency,id:e.id,name:d.name}}
+ }else if(k==='Reopen period'){
+  check(Object.hasOwn(s.closed||{},d.periodId),'Select a locked period')
+  s.closed={...s.closed};delete s.closed[d.periodId]
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -330,3 +339,7 @@ groups.Reconciliation=['Weekly cash count','Bank reconciliation','Physical count
 forms['Weekly cash count']=['financial','actual']
 forms['Bank reconciliation']=['financial','actual']
 forms['Adjust variance']=['review','offset']
+
+groups.Closing=['Close period','Reopen period']
+forms['Close period']=['frequency','reason']
+forms['Reopen period']=['periodId','reason']
