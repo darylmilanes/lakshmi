@@ -156,6 +156,36 @@ function transact(s,e){
    check(d.beneficiary==='none'||Object.hasOwn(s.admins,d.beneficiary))
    post(d.offset,cash,amount)
   }else post(fund(d.toFund),cash,amount)
+ }else if(groups.Spending.includes(k)){
+  function open(type,account,party){
+   s.open={...s.open,[e.id]:{id:e.id,type,party,account,amount,remaining:amount,ref:d.name,due:d.due||''}}
+  }
+  if(d.expense)check(lookup(s,'Account',d.expense).type==='Expense','Choose an expense')
+  if(d.payable)check(lookup(s,'Account',d.payable).type==='Liability','Choose a liability')
+  if(k.endsWith('purchase')){
+   const vendor=lookup(s,'Supplier',d.supplier)
+   adjust(d.sku,d.channel,units(d),amount,d.inventory)
+   if(k==='Credit purchase'){
+    check(d.due>=d.date,'Check due date')
+    post(d.inventory,d.payable,amount);open('bill',d.payable,vendor.name)
+   }else post(d.inventory,fund(d.financial),amount)
+  }else if(k==='Expense')post(d.expense,fund(d.financial),amount)
+  else if(k==='Cash advance'||k==='Reimbursement claim'){
+   check(Object.hasOwn(s.admins,d.beneficiary),'Choose a team member')
+   if(k==='Cash advance'){
+    check(lookup(s,'Account',d.advance).type==='Asset')
+    post(d.advance,fund(d.financial),amount);open('advanceId',d.advance,d.beneficiary)
+   }else{
+    post(d.expense,d.payable,amount);open('claim',d.payable,d.beneficiary)
+   }
+  }else{
+   const type=forms[k][0],item=s.open?.[d[type]]
+   check(item?.type===type&&amount<=item.remaining,'Check outstanding amount')
+   if(type!=='bill')check(d.beneficiary===item.party,'Check beneficiary')
+   if(type==='advanceId')post(k==='Return advance'?fund(d.financial):d.expense,item.account,amount)
+   else post(item.account,fund(d.financial),amount)
+   s.open={...s.open,[item.id]:{...item,remaining:item.remaining-amount}}
+  }
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -176,3 +206,17 @@ Object.assign(forms,{
 export function balance(s,id){
  return s.entries.reduce((n,j)=>j.lines.reduce((m,l)=>l.account===id?m+cents(l.debit)-cents(l.credit):m,n),0)
 }
+
+groups.Spending=['Cash purchase','Credit purchase','Installment','Expense','Reimbursement claim','Reimburse','Cash advance','Liquidate advance','Return advance']
+const purchase=['supplier',...stockFields,'amount','inventory']
+Object.assign(forms,{
+ 'Cash purchase':[...purchase,'financial'],
+ 'Credit purchase':[...purchase,'payable','due'],
+ Installment:['bill','financial','amount'],
+ Expense:['expense','financial','amount'],
+ 'Reimbursement claim':['beneficiary','expense','payable','amount'],
+ Reimburse:['claim','financial','amount'],
+ 'Cash advance':['beneficiary','advance','financial','amount'],
+ 'Liquidate advance':['advanceId','expense','amount'],
+ 'Return advance':['advanceId','financial','amount']
+})

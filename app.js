@@ -2,7 +2,7 @@ import {balance,groups,stock,catalog,forms,kinds,rows,options,product,price,enco
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.6', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.7', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -217,6 +217,8 @@ const labels={price:'Selling price',variation:'Variation',conversion:'Base units
 function inputs(keys,d,table){
  return keys.map(k=>{
  const choices=pick(k), optional=['contact','notes','barcode','variation','brand','pack'].includes(k)||table==='Product'&&k==='supplier'
+ if(k==='due')return field(k,'Due date',d.due,'date')
+ if(k==='beneficiary'&&table!=='Withdrawal')return field(k,'Team member',d.beneficiary,Object.entries(s.admins))
  const label=labels[k]||k[0].toUpperCase()+k.slice(1)
  const val=d[k]??({conversion:1,minimum:0})[k]??''
  if(choices&&!(k==='sku'&&table==='Product'))return field(k,label,val,[['',optional?'None':'Select'],...choices],optional?'':'required')
@@ -266,6 +268,7 @@ function operation(k,d={}){
    x.expected=String(old.quantity);x.valuation=String(old.value)
   }
   if(k==='Contribution')x.beneficiary=s.records.Contributor[x.contributor].admin||''
+  if(x.claim||x.advanceId)x.beneficiary=s.open[x.claim||x.advanceId].party
   await send(k,x)
  },'Submit')
  const form=modal.querySelector('form')
@@ -306,6 +309,11 @@ Object.assign(choices,{
 })
 Object.assign(labels,{financial:'Financial account',toFund:'Receiving account',asset:'Cash or bank ledger',equity:'Equity account',beneficiary:'Beneficiary'})
 summaries.Treasury=()=>btn('Add financial account',()=>edit('Financial account'))+btn('Add contributor',()=>edit('Contributor'))+rows(s,'Financial account').map(a=>row(a.name,s.funds?.[a.key]?money(balance(s,s.funds[a.key])):'Link an asset account')).join('')+rows(s,'Contributor').map(c=>row(c.name,'Contributed '+money((s.operations||[]).filter(o=>o.kind==='Contribution'&&o.data.contributor===c.key).reduce((n,o)=>n+cents(o.data.amount),0)))).join('')
+const party=o=>o.type==='bill'?o.party:s.admins[o.party]||'Former administrator'
+Object.assign(choices,{expense:'Expense',payable:'Liability',advance:'Asset'})
+for(const type of ['bill','claim','advanceId'])choices[type]=()=>Object.values(s.open||{}).filter(x=>x.type===type&&x.remaining).map(x=>[x.id,x.ref+' · '+party(x)+' · '+money(x.remaining)])
+Object.assign(labels,{payable:'Payables account',advanceId:'Outstanding advance',due:'Due date',advance:'Advance asset'})
+summaries.Spending=()=>'<h2>Outstanding balances</h2>'+(Object.values(s.open||{}).filter(x=>x.remaining).map(x=>row(x.ref+' · '+party(x),money(x.remaining)+' · '+(x.type==='advanceId'?'Advance':x.type)+' '+x.due)).join('')||'<small>All settled</small>')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{
