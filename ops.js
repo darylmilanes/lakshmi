@@ -98,6 +98,7 @@ function transact(s,e){
  const amount=cents(d.amount)
  if(forms[k].includes('amount'))check(amount>0,'Enter a positive amount')
  const lines=[],movements=[]
+ function fund(id){lookup(s,'Financial account',id);const a=s.funds?.[id];check(a,'Link the financial account first');return a}
  function post(dr,cr,n){
   if(!n)return
   check(Number.isSafeInteger(n)&&n>0&&dr!==cr,'Check accounts and amount')
@@ -139,10 +140,39 @@ function transact(s,e){
    if(diff<0)post(d.offset,old.inventory,value)
    else post(old.inventory,d.offset,value)
   }
+ }else if(k==='Link account'){
+  lookup(s,'Financial account',d.financial)
+  check(!s.funds?.[d.financial]&&!Object.values(s.funds||{}).includes(d.asset)&&lookup(s,'Account',d.asset).type==='Asset','Link a unique asset to each account')
+  s.funds={...s.funds,[d.financial]:d.asset}
+ }else if(groups.Treasury.includes(k)){
+  const cash=fund(d.financial)
+  if(k==='Opening balance'||k==='Contribution'){
+   check(lookup(s,'Account',d.equity).type==='Equity','Equity account required')
+   if(k==='Opening balance')check(!s.entries.some(j=>j.lines.some(l=>l.account===cash)),'Account already used')
+   else check((lookup(s,'Contributor',d.contributor).admin||'')===(d.beneficiary||''),'Check linked contributor')
+   post(cash,d.equity,amount)
+  }else if(k==='Deposit')post(cash,d.offset,amount)
+  else if(k==='Withdrawal'){
+   check(d.beneficiary==='none'||Object.hasOwn(s.admins,d.beneficiary))
+   post(d.offset,cash,amount)
+  }else post(fund(d.toFund),cash,amount)
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
   j.amount=decimal(totals(s,j));s.entries.push(j)
  }
  s.operations=[...(s.operations||[]),{id:e.id,kind:k,data:d,movements,seq:e.seq}]
+}
+
+groups.Treasury=['Link account','Opening balance','Contribution','Deposit','Withdrawal','Fund transfer']
+Object.assign(forms,{
+ 'Link account':['financial','asset'],
+ 'Opening balance':['financial','amount','equity'],
+ Contribution:['contributor','financial','amount','equity'],
+ Deposit:['financial','amount','offset'],
+ Withdrawal:['financial','amount','offset','beneficiary'],
+ 'Fund transfer':['financial','toFund','amount']
+})
+export function balance(s,id){
+ return s.entries.reduce((n,j)=>j.lines.reduce((m,l)=>l.account===id?m+cents(l.debit)-cents(l.credit):m,n),0)
 }

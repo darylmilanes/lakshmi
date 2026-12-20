@@ -1,8 +1,8 @@
-import {groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
+import {balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.6', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -265,6 +265,7 @@ function operation(k,d={}){
    const old=stock(s,x.sku,x.channel)
    x.expected=String(old.quantity);x.valuation=String(old.value)
   }
+  if(k==='Contribution')x.beneficiary=s.records.Contributor[x.contributor].admin||''
   await send(k,x)
  },'Submit')
  const form=modal.querySelector('form')
@@ -299,6 +300,12 @@ for(const group of Object.keys(groups)){
  modules.push(group)
  views[group]=()=>'<section>'+groups[group].map(k=>btn(k,()=>operation(k),'active')).join(' ')+'</section>'+summaries[group]()+'<h2>Approved activity</h2>'+activity(group)
 }
+Object.assign(choices,{
+ financial:()=>options(s,'Financial account'),toFund:()=>options(s,'Financial account'),asset:'Asset',equity:'Equity',
+ contributor:()=>options(s,'Contributor'),beneficiary:()=>[['none','External payee'],...Object.entries(s.admins)]
+})
+Object.assign(labels,{financial:'Financial account',toFund:'Receiving account',asset:'Cash or bank ledger',equity:'Equity account',beneficiary:'Beneficiary'})
+summaries.Treasury=()=>btn('Add financial account',()=>edit('Financial account'))+btn('Add contributor',()=>edit('Contributor'))+rows(s,'Financial account').map(a=>row(a.name,s.funds?.[a.key]?money(balance(s,s.funds[a.key])):'Link an asset account')).join('')+rows(s,'Contributor').map(c=>row(c.name,'Contributed '+money((s.operations||[]).filter(o=>o.kind==='Contribution'&&o.data.contributor===c.key).reduce((n,o)=>n+cents(o.data.amount),0)))).join('')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{
