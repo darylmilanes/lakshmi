@@ -1,3 +1,4 @@
+import {insights} from './planning.js'
 import {measures} from './planning.js'
 import {simulate,participant} from './finance.js'
 import {bounds,closeChecks} from './finance.js'
@@ -9,7 +10,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.6', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -457,6 +458,19 @@ function planCards(){
  }).join('')+'<small>Approved revisions with the same period, metric and expense account replace the earlier target. Limits are advisory.</small>'
 }
 summaries.Planning=planCards
+modules.push('Insights')
+views.Insights=()=>{
+ const r=insights(s,period.from,period.to)
+ function breakdown(title,data,lookup,channel){
+  const header=['Name','Units','Sales','COGS',...(channel?['Fees']:[]),'Profit']
+  return '<h2>'+title+'</h2>'+statement(title,[header,...Array.from(data,([key,v])=>[lookup(key),String(v.units),v.sales,v.cost,...(channel?[v.fees]:[]),v.sales-v.cost-v.fees])])
+ }
+ return rangeButton()+row('Break-even sales',r.breakEven===null?'Insufficient positive margin':money(r.breakEven))+row('Return on contributed capital',r.roi===null?'No recorded contributions':r.roi.toFixed(2)+'% · '+money(r.profit)+' / '+money(r.investment))+
+ '<small>Break-even treats operating expenses as fixed and COGS as variable. ROI uses period profit and cumulative contributions including reinvestments.</small>'+
+ breakdown('Product gross profit',r.products,k=>k+' · '+product(s,k).name,false)+
+ breakdown('Channel contribution',r.channels,k=>s.records['Sales channel'][k].name,true)+
+ '<small>Operational sales net of refunds. Channel contribution deducts marketplace fees. Manual journals and shared overhead are excluded from these breakdowns.</small>'
+}
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

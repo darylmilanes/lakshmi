@@ -7,7 +7,7 @@ for(const [k,ids] of Object.entries({'Sales channel':['store','online'],'Financi
  s.records[k]=Object.fromEntries(ids.map(key=>[key,{key,name:key}]))
 }
 s.records.Account={}
-for(const [key,type] of Object.entries({b:'Asset',c:'Asset',inv:'Asset',ar:'Asset',tax:'Asset',adv:'Asset',capital:'Equity',ap:'Liability',expense:'Expense',income:'Revenue',cost:'Cost of sales'}))s.records.Account[key]={key,type}
+for(const [key,type] of Object.entries({b:'Asset',c:'Asset',inv:'Asset',ar:'Asset',tax:'Asset',adv:'Asset',capital:'Equity',ap:'Liability',expense:'Expense',income:'Revenue',cost:'Cost of sales'}))s.records.Account[key]={key,type,code:key}
 let seq=0
 function run(kind,fields){
  const id='r'+(++seq)
@@ -81,4 +81,23 @@ test('online order, tax, partial payout, return at original cost and reconciliat
  assert.equal(outstanding(s.orders[order]),0)
  assert.equal(balance(s,'ar'),0)
  for(const j of s.entries)assert(totals(s,j)>0)
+})
+import {insights,measures} from './planning.js'
+test('approved targets, channel contribution and returned units',()=>{
+ run('Sales target',{amount:'50',frequency:'Monthly'})
+ run('Expense budget',{expense:'expense',amount:'10',frequency:'Quarterly'})
+ run('Cash reserve',{amount:'100',frequency:'Annual'})
+ run('Minimum gross margin',{amount:'60',frequency:'Monthly'})
+ const targets=measures(s,'2027-01-31')
+ assert.equal(targets[0].actual,2700)
+ assert.equal(targets[0].gap,-2300)
+ assert.equal(targets[1].gap,-1300)
+ assert.equal(measures(s,'2028-01-01').length,0)
+ const r=insights(s,'2027-01-01','2027-01-31')
+ assert.equal(r.products.get('001').units,5)
+ assert.equal(r.channels.get('online').sales,1200)
+ assert.equal(r.channels.get('online').cost,400)
+ assert.equal(r.investment,5000)
+ assert.equal(r.roi,-12)
+ assert.equal(r.breakEven,3653)
 })
