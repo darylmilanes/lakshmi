@@ -1,7 +1,7 @@
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check} from './engine.js'
-const version='1.0', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -90,6 +90,30 @@ function draw(){
  $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
  main.innerHTML='<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
 }
+const schemas={
+ Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
+ Contributor:{name:'Full name',capital:['Cash contribution · planned','number'],ownership:['Ownership %','number'],profit:['Profit share %','number'],loss:['Loss share %','number'],admin:['Linked administrator',()=>[['','None'],...Object.entries(s.admins)]]},
+ Responsibility:{name:'Task',admin:['Assigned administrator',()=>Object.entries(s.admins)]},
+ 'Financial account':{name:'Account name',type:['Type',['Bank','Cash','Wallet','Other']],reference:'Reference or nickname'},
+ 'Sales channel':{name:'Channel name',method:['Recording',['Individual','Daily consolidated','Import']],stock:['Inventory',['Separate','Shared']]},
+ Settings:{name:'Policy name',value:'Value or instructions',frequency:['Review',['Weekly','Monthly','Quarterly','Yearly','As needed']]}
+}
+function edit(kind,d={}){
+ const fields=Object.entries(schemas[kind]).map(([k,o])=>{
+ let [label,type]=Array.isArray(o)?o:[o,'text']
+ if(typeof type==='function')type=type()
+ return field(k,label,d[k],type,type==='number'?'required min="0" step="0.01"':k==='name'||kind==='Responsibility'?'required':'')
+ }).join('')
+ dialog(kind,fields,x=>send(kind,{...x,key:d.key||(kind==='Business'?'profile':crypto.randomUUID())}))
+}
+function configuration(){
+ return Object.keys(schemas).map(kind=>{
+ const list=Object.values(s.records[kind]||{})
+ return '<section><details><summary>'+h(kind)+' · '+list.length+'</summary>'+list.map(d=>row(d.name,Object.entries(d).filter(([k,v])=>!['key','name'].includes(k)&&v).map(([k,v])=>k+': '+(k==='admin'?s.admins[v]||'Inactive':v)).join(' · '),btn('Edit',()=>edit(kind,d)))).join('')+(kind==='Business'&&list.length?'':btn('+ Add '+kind,()=>edit(kind),'active'))+'</details></section>'
+ }).join('')
+}
+menus.push('Configuration')
+views.Configuration=configuration
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect(user=>{

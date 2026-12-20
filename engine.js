@@ -6,7 +6,16 @@ export function change(s,{kind,data:d}){
  check(/^[A-Za-z0-9_-]{1,128}$/.test(d.uid)&&!(d.uid in Object.prototype),'Invalid user ID')
  if(d.status==='Remove'){check(Object.keys(s.admins).length>1);delete s.admins[d.uid]}
  else s.admins[d.uid]=d.name
- }else throw Error('Unknown action')
+ }else{
+ check(['Business','Contributor','Responsibility','Financial account','Sales channel','Settings'].includes(kind)&&valid(d.key)&&!(d.key in Object.prototype))
+ const list={...s.records[kind],[d.key]:d}
+ if(kind==='Contributor'){
+ check(Number.isFinite(+d.capital)&&+d.capital>=0)
+ for(const k of ['ownership','profit','loss'])check(+d[k]>=0&&Object.values(list).reduce((a,x)=>a+Math.round(+x[k]*100),0)<=10000,k+' exceeds 100%')
+ }
+ if(kind==='Business')s.name=d.name
+ s.records[kind]=list
+ }
 }
 export function apply(s,e){
  const {actor,kind,data}=e
@@ -20,7 +29,7 @@ export function apply(s,e){
  }
 }
 export function replay(events){
- let s={admins:{},audit:[]}
+ let s={records:{},admins:{},audit:[]}
  for(const e of events){
  try{apply(s,e);s.audit.push(e)}catch{s.audit.push({...e,invalid:true})}
  }
