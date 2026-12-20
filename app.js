@@ -1,3 +1,4 @@
+import {readSandbox,sampleKey,originalKey} from './sandbox.js'
 import {dayKey,displayDate,choose,ask,refreshPicker,validateForm} from './controls.js'
 import {authMessage} from './signin.js'
 import {archive,recover} from './backup.js'
@@ -14,7 +15,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
@@ -113,10 +114,10 @@ const row=(title,detail='',action='')=>{
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0);main.focus?.({preventScroll:true})}
 const menuGroups=[
- ['Workspace',['Home','Team','Drafts','Configuration']],
+ ['Workspace',['Team','Drafts','Configuration']],
  ['Daily operations',['Sales','Marketplace','Spending','Products','Inventory','Treasury']],
  ['Accounting',['Journal','Ledger','Reconciliation','Closing','Distributions']],
- ['Performance',['Reports','Planning','Insights']],
+ ['Performance',['Planning','Insights']],
  ['Controls',['Approvals','Policies','Automation','Audit','Data']]
 ]
 async function refreshApp(){
@@ -138,20 +139,33 @@ function menu(){
  modal.className='menu'
  modal.setAttribute?.('aria-label','Navigation')
  const brand='<div class="brand"><img width="40" height="40" alt="" src="icon-192.png"><div><strong>Lakshmi</strong><small>v'+version+'</small></div></div>'
- const groups=s.name?menuGroups.map(([label,items],i)=>'<details name="sections" '+(items.includes(page)?'open':'')+'><summary>'+icon(['Home','Bag','Ledger','Chart','Approvals'][i])+'<span>'+label+'</span>'+icon('Down')+'</summary>'+items.map(p=>btn(h(p),()=>go(p),p===page?'current':'')).join('')+'</details>').join(''):''
+ const shortcuts=btn(icon('Home')+'Dashboard',()=>go('Home'),page==='Home'?'current':'')+
+  btn(icon('Chart')+'Reports',()=>go('Reports'),page==='Reports'?'current':'')
+ const switcher=practice?btn(icon('Bag')+(localKey===sampleKey?'My local books':'Sample books'),()=>openSandbox(localKey===sampleKey?originalKey:sampleKey)):''
+ const groups=menuGroups.map(([label,items],i)=>'<details name="sections" '+(items.includes(page)?'open':'')+'><summary>'+icon(['Home','Bag','Ledger','Chart','Approvals'][i])+'<span>'+label+'</span>'+icon('Down')+'</summary>'+items.map(p=>btn(h(p),()=>go(p),p===page?'current':'')).join('')+'</details>').join('')
  const tools=btn(icon('Install')+'Install app',async()=>{
   if(install){await install.prompt();install=null}
   else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')
  })+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+'Sign out',async()=>{if(await ask('Sign out of Lakshmi?','Sign out'))await logout()},'danger')
- modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+groups+'<div class="tools">'+tools+'</div><p role="alert" class="error"></p></div>'
+ modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+shortcuts+switcher+groups+'<div class="tools">'+tools+'</div><p role="alert" class="error"></p></div>'
  modal.showModal()
  modal.scrollTop=0
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
 navigator.serviceWorker?.register('./sw.js')
-const localKey='lakshmi.practice'
+let localKey=originalKey
+function openSandbox(key=sampleKey){
+ const empty=key===originalKey&&[null,undefined,'','[]'].includes(localStorage.getItem(key))
+ const {list,actor}=empty?{list:[],actor:'demo'}:readSandbox(localStorage,key)
+ stop?.();stop=null
+ modal.close()
+ practice=true;recovery=false;synced=false;localKey=key;uid=actor;page='Home'
+ period={from:'',to:todayLocal()}
+ load(list)
+}
 async function send(kind,data){
  check(!recovery,'Read-only recovery copy')
+ check(s.name||kind==='Setup','Create your workspace before submitting.')
  check(!s.audit.some(e=>e.invalid),'Invalid event history. Review Audit before posting.')
  const event={actor:uid,kind,data,at:Date.now(),seq:events.length+1,id:crypto.randomUUID()}
  check(!sending,'Submission in progress')
@@ -198,7 +212,7 @@ function login(){
   btn('Sign up',()=>accountDialog(true),'active')+'</div></form>':
   '<small role="status">Connecting to Firebase…</small>'
  main.innerHTML='<section class="login"><div class="identity"><img src="icon-512.png" alt="" width="136" height="136"><h1>Lakshmi Books</h1><small>Accounting workspace</small><small class="version">v'+version+'</small></div><p class="error" role="alert"></p>'+form+
-  btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'quiet practice')+'</section>'
+  btn('Open Sandbox',()=>openSandbox(),'quiet practice')+'</section>'
  const el=$('#credentials')
  if(cloud&&el)el.onsubmit=e=>{e.preventDefault();authenticate('login')}
 }
@@ -218,10 +232,10 @@ async function authenticate(method){
  }catch(err){if(el.isConnected)error(authMessage(err,location.hostname))}
  finally{delete el.dataset.busy;buttons.forEach(b=>b.disabled=false)}
 }
-async function logout(){stop?.();if(recovery){location.reload();return}if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
+async function logout(){stop?.();if(practice){location.reload();return}if(recovery){location.reload();return}if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
 const dbp=new Promise((resolve,reject)=>{const r=indexedDB.open('lakshmi.notes',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
 async function draftStore(value){
- const db=await dbp,key=(practice?'local':config.projectId)+':'+uid
+ const db=await dbp,key=(practice?(localKey===sampleKey?'sandbox-sample':'local'):config.projectId)+':'+uid
  return new Promise((resolve,reject)=>{const t=db.transaction('drafts',value?'readwrite':'readonly'),store=t.objectStore('drafts'),r=value?store.put(value,key):store.get(key);t.oncomplete=()=>resolve(r.result||[]);t.onabort=()=>reject(t.error)})
 }
 function note(d={},id=-1){
@@ -234,10 +248,10 @@ async function drafts(){
  if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>d.journal?entry(d.journal):note(d,i))+btn('Delete',async()=>{if(await ask('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
 }
 function team(){
- return (practice?'<small>Practice only · switch users to test approvals.</small>':'')+btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
+ return (practice?'<small>Sandbox · switch users to test approvals.</small>':'')+btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
 }
 function admin(id='',name=''){
- dialog('Administrator',field('uid',practice?'Practice ID':'Firebase user UID',id,'text',id?'readonly':'required')+field('name','Full name',name)+field('status','Access','Active',id?['Active','Remove']:['Active']),d=>send('Administrator',d))
+ dialog('Administrator',field('uid',practice?'Sandbox ID':'Firebase user UID',id,'text',id?'readonly':'required')+field('name','Full name',name)+field('status','Access','Active',id?['Active','Remove']:['Active']),d=>send('Administrator',d))
 }
 function home(){
  const low=Object.values(s.stock||{}).filter(x=>x.quantity<=+product(s,x.sku).minimum).length
@@ -247,15 +261,18 @@ function home(){
 const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
 function draw(){
  if(!uid||!s)return
+ if(practice&&s.name&&!Object.hasOwn(s.admins,uid))uid=Object.keys(s.admins)[0]
  if(s.name&&!Object.hasOwn(s.admins,uid))modal.close()
  if(!modal.open)actions=[]
- $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="34" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small class="version">v'+version+'</small><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':synced?(postingURL?'Shared':'Pilot'):'Syncing')+'</small>'
+ $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="34" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small class="version">v'+version+'</small><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Sandbox':synced?(postingURL?'Shared':'Pilot'):'Syncing')+'</small>'
  $('nav').innerHTML=''
- if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
- if(!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
- $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
+ const setup=!s.name?'<section><h2>Set up your books</h2>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>':''
+ if(!s.name)s.currency='PHP'
+ const sandbox=practice?'<div class="sandboxBar"><small>'+ (localKey===sampleKey?'Sample data · Saved on this device':'My local books · This device only')+'</small>'+btn(localKey===sampleKey?'My local books':'Sample books',()=>openSandbox(localKey===sampleKey?originalKey:sampleKey),'active')+'</div>':''
+ if(s.name&&!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
+ $('nav').innerHTML=tabs.map(p=>btn(icon(p)+(p==='Home'?'Dashboard':p),()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
- const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=sandbox+setup+(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(page==='Home'?'Dashboard':page)+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
@@ -705,6 +722,7 @@ if(config)connect((user,api)=>{
  stop?.()
  if(recovery||practice)return
  if(!user){login();return}
+ period={from:'',to:todayLocal()}
  synced=false;s=null;events=[];modal.close();main.innerHTML='<section role="status">Synchronizing…</section>'
  uid=user.uid;practice=false
  const key='lakshmi.cache.'+config.projectId+'.'+uid

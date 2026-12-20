@@ -143,3 +143,9 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
 .authActions .google{background:white;color:#1f1f1f;border:1px solid #747775;font-weight:500}
 .google svg{width:20px;height:20px;margin:0}
 @media(max-height:740px){.login{margin-top:0;padding-top:10px}.identity{margin-bottom:8px}.identity img{width:100px}}
+.menuBody>button{width:100%;font-weight:600}
+.menuBody>button.current{color:#12583b;font-weight:750}
+.sandboxBar{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-block:4px 8px}
+.sandboxBar button{flex:none;font-size:12px}
+.sandboxBar small{min-width:0}
+nav button{font-size:clamp(9px,2.65vw,10.5px)}

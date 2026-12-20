@@ -1,10 +1,10 @@
-# Lakshmi Books · v3.3
+# Lakshmi Books · v3.3.1
 
-Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
+Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Sandbox uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in Sandbox.
 
 ## Try the workflow
 
-1. Open practice books, create a business and use Team to add a second administrator with a unique practice ID. The first additional administrator is a one-time bootstrap. Subsequent additions require existing independent votes. Use Switch in Team to try each role.
+1. Open Sandbox, select My local books, create a business and use Team to add a second administrator with a unique Sandbox ID. The first additional administrator is a one-time bootstrap. Subsequent additions require existing independent votes. Use Switch in Team to try each role.
 2. Open Configuration for business details, cash contribution plans, ownership, profit and loss shares, responsibilities, accounts, channels and policy notes. These are records, not postings. Percentage totals cannot exceed 100%. Confirm complete allocations separately. Policy notes are informational. Use Policies for actual voting thresholds.
 3. Add accounts in Ledger. Approve each from another eligible account under Approvals. Enter a dated journal with positive amounts on opposite sides and identify any personal beneficiary. Each approved journal posts once. The JE suffix uses the original request sequence, so gaps are expected. Expand ledger accounts for running balances. Correct a posting with an offsetting journal.
 4. In-app pending notices go to all active administrators. Use Review for decisions and follow-ups. Rejected requests retain their history. Revise and resubmit creates a fresh request. No automatic email or background push.
@@ -52,7 +52,7 @@ These controls are applied by the client event replay engine. Shared Firebase ru
 
 ## v2.5 to v3.0
 
-See [Release and deployment checks](RELEASE.md) before configuring shared access. The source defaults to local practice books. The Firebase web client is configured. The trusted posting URL is unset.
+See [Release and deployment checks](RELEASE.md) before configuring shared access. The Sandbox is local to the browser. The Firebase web client is configured. The trusted posting URL is unset.
 
 - Planning compares approved monthly, quarterly and annual targets with actuals through the dashboard end date. Cash reserves, expense limits and margin targets are advisory. A new reference revises the target for that metric, period and expense account.
 - Insights estimates break-even sales using operating expenses divided by gross margin rate. ROI divides period earnings by contributions and reinvestments through period end. Product and channel views use operational sales and returns. Channel fees are deducted at channel level.
@@ -76,3 +76,9 @@ Application choices, date and time selection, discard checks, confirmations, val
 ## v3.3 account access
 
 Sign up creates a Firebase email account only. Team authorization is still required. Forgot password sends an email link. Authorized users can find Restore backup under Controls → Data. Recovery opens a separate read-only copy.
+
+## v3.3.1 Sandbox
+
+Open Sandbox from the sign-in screen. Paper Grove Supplies is a fictional, device-local workspace with four administrators, 40 posted journals, two sales channels, stock movements and a pending expense. Use Team → Switch to complete approvals. Changes persist in this browser, separately from shared books.
+
+My local books opens the original lakshmi.practice storage and its existing drafts. If it is empty, open the same browser profile, site and installation used previously. Sample books switches back. Never clear site data to refresh the app. Dashboard and Reports are pinned above the sidebar groups even before business setup.
