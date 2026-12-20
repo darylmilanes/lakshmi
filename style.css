@@ -183,3 +183,4 @@ nav button{font-size:clamp(9px,2.65vw,10.5px)}
  nav{gap:4px}
  .actions>button{padding-inline:8px}
 }
+.chartGroup details details{border-top:1px solid var(--line,#e5ebe8);padding:4px 0 4px 8px}

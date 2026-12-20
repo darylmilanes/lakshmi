@@ -1,5 +1,5 @@
 import {navigation,pageLabel} from './navigation.js'
-import {readSandbox,sampleKey,originalKey} from './sandbox.js'
+import {readSandbox,sampleKey,previousKey,originalKey} from './sandbox.js'
 import {dayKey,displayDate,choose,ask,refreshPicker,validateForm} from './controls.js'
 import {authMessage} from './signin.js'
 import {archive,recover} from './backup.js'
@@ -16,7 +16,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
@@ -151,7 +151,8 @@ function menu(){
   if(install){await install.prompt();install=null}
   else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')
  }):''
- const tools=switcher+installAction+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+model.exit,async()=>{
+ const earlier=practice&&localKey!==previousKey&&localStorage.getItem(previousKey)?btn(icon('Bag')+'Previous sample books',()=>openSandbox(previousKey)):''
+ const tools=switcher+earlier+installAction+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+model.exit,async()=>{
   if(await ask(model.exit+'?',model.exit))await logout()
  },'danger')
  modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+
@@ -250,7 +251,7 @@ async function authenticate(method){
 async function logout(){stop?.();if(practice){location.reload();return}if(recovery){location.reload();return}if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
 const dbp=new Promise((resolve,reject)=>{const r=indexedDB.open('lakshmi.notes',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
 async function draftStore(value){
- const db=await dbp,key=(practice?(localKey===sampleKey?'sandbox-sample':'local'):config.projectId)+':'+uid
+ const db=await dbp,key=(practice?(localKey===sampleKey?'sandbox-sample-v2':localKey===previousKey?'sandbox-sample':'local'):config.projectId)+':'+uid
  return new Promise((resolve,reject)=>{const t=db.transaction('drafts',value?'readwrite':'readonly'),store=t.objectStore('drafts'),r=value?store.put(value,key):store.get(key);t.oncomplete=()=>resolve(r.result||[]);t.onabort=()=>reject(t.error)})
 }
 function note(d={},id=-1){
@@ -283,7 +284,7 @@ function draw(){
  $('nav').innerHTML=''
  const setup=!s.name?'<section><h2>Set up your books</h2>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>':''
  if(!s.name)s.currency='PHP'
- const sandbox=practice?'<div class="sandboxBar"><small>'+ (localKey===sampleKey?'Sample data · Saved on this device':'My local books · This device only')+'</small>'+btn(localKey===sampleKey?'My local books':'Sample books',()=>openSandbox(localKey===sampleKey?originalKey:sampleKey),'active')+'</div>':''
+ const sandbox=practice?'<div class="sandboxBar"><small>'+ (localKey===sampleKey?'Sample data · Saved on this device':localKey===previousKey?'Previous sample books · This device only':'My local books · This device only')+'</small>'+btn(localKey===sampleKey?'My local books':'Sample books',()=>openSandbox(localKey===sampleKey?originalKey:sampleKey),'active')+'</div>':''
  if(s.name&&!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.filter(p=>!recovery||p!=='Drafts').map(p=>btn(icon(p)+pageLabel(p),()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
@@ -390,14 +391,23 @@ function journalDetails(j){
 }
 views.Journal=()=>btn('New entry',()=>entry(),'primary')+btn('Chart of accounts',()=>go('Ledger'))+(s.entries.slice().reverse().map(j=>row(j.number+' · '+j.name,displayDate(j.date)+' · '+money(cents(j.amount)),btn('View',()=>dialog(j.number,journalDetails(j))))).join('')||'<section>No approved entries yet.</section>')
 function ledger(){
- const items=accounts().map(a=>{
- let balance=0
- const list=s.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).flatMap(j=>j.lines.filter(l=>l.account===a.key).map(l=>{
- const delta=cents(l.debit)-cents(l.credit);balance+=delta
- return row(displayDate(j.date)+' · '+j.number+' · '+j.name,(delta>0?'Dr ':'Cr ')+money(Math.abs(delta))+' · Balance '+money(Math.abs(balance))+(balance<0?' Cr':' Dr'))
- }))
- return '<section><details><summary>'+h(accountName(a.key))+'<small>'+h(a.type)+' · '+money(Math.abs(balance))+(balance<0?' Cr':' Dr')+'</small></summary>'+btn('Edit account',()=>edit('Account',a))+list.join('')+'</details></section>'
- })
+ const groups=new Map(schemas.Account.type[1].map(type=>[type,[]]))
+ const lines=new Map()
+ for(const j of s.entries.slice().sort((a,b)=>a.date.localeCompare(b.date))){
+  for(const l of j.lines){
+   if(!lines.has(l.account))lines.set(l.account,[])
+   lines.get(l.account).push({j,l})
+  }
+ }
+ for(const a of accounts()){
+  let balance=0
+  const list=(lines.get(a.key)||[]).map(({j,l})=>{
+   const delta=cents(l.debit)-cents(l.credit);balance+=delta
+   return row(displayDate(j.date)+' · '+j.number+' · '+j.name,(delta>0?'Dr ':'Cr ')+money(Math.abs(delta))+' · Balance '+money(Math.abs(balance))+(balance<0?' Cr':' Dr'))
+  })
+  groups.get(a.type).push('<details><summary>'+h(accountName(a.key))+'<small>'+money(Math.abs(balance))+(balance<0?' Cr':' Dr')+'</small></summary>'+btn('Edit account',()=>edit('Account',a))+list.join('')+'</details>')
+ }
+ const items=Array.from(groups,([type,rows])=>rows.length?'<section class="chartGroup"><details><summary>'+h(type)+' · '+rows.length+'</summary>'+rows.join('')+'</details></section>':'')
  return btn('New entry',()=>entry(),'primary')+btn('Journal',()=>go('Journal'))+btn('+ Account',()=>edit('Account'))+'<h2>Chart of accounts</h2>'+ (items.join('')||'<section>Add your accounts to begin.</section>')
 }
 views.Ledger=ledger
