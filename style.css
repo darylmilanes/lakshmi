@@ -17,3 +17,9 @@ dialog.menu{margin:0;width:min(310px,88vw);height:100dvh;max-height:100dvh;borde
 output:not(:empty){position:fixed;bottom:95px;left:50%;transform:translateX(-50%);background:#142f25;color:white;border-radius:14px;padding:12px;width:max-content;max-width:90%}
 .error{color:#a32e18}.login{max-width:400px;margin:8vh auto}.row>*{min-width:0}summary{padding:12px 0;cursor:pointer;font-weight:600}
 @media(max-width:520px){dialog:not(.menu){margin:auto 0 0;border-radius:30px 30px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}}
+.sheet{overflow:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+td{padding:9px 5px;text-align:right;white-space:nowrap}
+td:first-child{text-align:left;white-space:normal;min-width:100px}
+tr:nth-child(odd){background:#f3f7f5}tr:first-child,tr:last-child{font-weight:650;color:#155c42}
+meter{accent-color:#155c42;min-width:30px}

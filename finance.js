@@ -32,3 +32,42 @@ export function financials(s,from='',to='9999-12-31'){
  cash:sum(funds.map(a=>a.end)),startCash:sum(funds.map(a=>a.opening)),assets:group('Asset','end'),
  liabilities:-group('Liability','end'),equity:-group('Equity','end'),earnings:income('end')}
 }
+export const reports=['Income statement','Balance sheet','Cash flow','Trial balance','Subsidiary ledgers']
+export function report(s,title,from,to){
+ const f=financials(s,from,to)
+ const vals=(type,sign=1)=>f.accounts.filter(a=>a.type===type).map(a=>[a.code+' '+a.name,sign*(['Asset','Liability','Equity'].includes(type)?a.end:a.change)])
+ if(title===reports[0])return [['Account','Amount'],...vals('Revenue',-1),['Net sales',f.revenue],...vals('Cost of sales'),['Gross profit',f.gross],...vals('Expense'),['Net profit',f.profit]]
+ if(title===reports[1])return [['Account','Ending balance'],...vals('Asset'),['Assets',f.assets],...vals('Liability',-1),['Liabilities',f.liabilities],...vals('Equity',-1),['Accumulated earnings',f.earnings],['Equity incl. earnings',f.equity+f.earnings],['Liabilities + equity',f.liabilities+f.equity+f.earnings]]
+ if(title===reports[2]){
+  const out=[['Cash activity','Inflow / (outflow)'],['Beginning cash',f.startCash]]
+  const byType=new Map()
+  for(const {j,net,kind} of f.flows){
+   const group=['Contribution','Distribution payment'].includes(kind)?'Financing':['Journal','Deposit','Withdrawal','Opening balance'].includes(kind)?'Opening / unclassified':'Operating'
+   if(!byType.has(group))byType.set(group,[])
+   byType.get(group).push([j.date+' '+j.name,net])
+  }
+  for(const [label,list] of byType)out.push(...list,[label,sum(list.map(l=>l[1]))])
+  return [...out,['Net movement',f.cash-f.startCash],['Ending cash',f.cash]]
+ }
+ if(title===reports[3]){
+  const list=f.accounts.map(a=>[a.code+' '+a.name,Math.max(a.end,0),Math.max(-a.end,0)])
+  return [['Account','Debit','Credit'],...list,['Totals',sum(list.map(l=>l[1])),sum(list.map(l=>l[2]))]]
+ }
+ const sub=new Map()
+ const ref=new Map((s.operations||[]).map(o=>[o.id,o]))
+ for(const o of s.operations||[]){
+  const d=o.data
+  if(d.date>to)continue
+  const link=d.bill||d.claim||d.advanceId||d.order||d.allocation
+  const origin=ref.get(link)||o,r=origin.data
+  const key=origin.kind
+  if(!['Credit purchase','Reimbursement claim','Cash advance','Online order','Contribution','Profit allocation'].includes(key))continue
+  const id=r.supplier||r.contributor||r.channel
+  const name=s.records.Supplier?.[id]?.name||s.records.Contributor?.[id]?.name||s.records['Sales channel']?.[id]?.name||s.admins[r.beneficiary]||''
+  const label=key+' · '+name+' · '+r.name
+  const value=Math.round(+d.amount*100)*(link&&o.kind!=='Repay platform'?-1:1)
+  if(!sub.has(label))sub.set(label,[0,0])
+  sub.get(label)[d.date<from?0:1]+=value
+ }
+ return [['Item','Opening','Change','Ending'],...[...sub].map(([label,[a,b]])=>[label,a,b,a+b])]
+}

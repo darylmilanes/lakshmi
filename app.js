@@ -1,9 +1,11 @@
+import {report,reports} from './finance.js'
+import {pdf,csv} from './export.js'
 import {financials} from './finance.js'
 import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.0', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -355,6 +357,22 @@ function dashboard(){
  const tiles=[['Net sales',f.revenue],['Gross profit',f.gross],['Cash position',f.cash],['Inventory value',f.inventory]]
  return rangeButton()+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+period.to+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
 }
+let selected=reports[0]
+function statement(title,table,dates=period){
+ const subtitle=s.name+' · '+s.currency+' · '+(dates.from||'Beginning')+' – '+dates.to
+ const display=table.map(r=>r.map(v=>typeof v==='number'?(v/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):v))
+ function save(type){
+  const a=document.createElement('a')
+  a.download=title+'-'+dates.to+'.'+type
+  const data=type==='pdf'?pdf(title,subtitle,display):csv([[title],[subtitle],...table])
+  a.href=URL.createObjectURL(new Blob([data],{type:type==='pdf'?'application/pdf':'text/csv;charset=utf-8'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }
+ return '<section><small>'+h(subtitle)+'</small>'+btn('PDF',()=>save('pdf'),'active')+btn('CSV',()=>save('csv'))+'<div class="sheet"><table>'+display.map(r=>'<tr>'+r.map(v=>'<td>'+h(v)+'</td>').join('')+'</tr>').join('')+'</table></div></section>'
+}
+modules.push('Reports')
+views.Reports=()=>rangeButton()+field('report','Report',selected,reports)+statement(selected,report(s,selected,period.from,period.to))
+document.addEventListener('change',e=>{if(e.target.name==='report'){selected=e.target.value;draw()}})
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{
