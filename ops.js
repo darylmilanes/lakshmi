@@ -200,6 +200,8 @@ function transact(s,e){
   })
   if(k==='Online order')recordOrder(s,e,sold,amount,post)
   else post(fund(d.financial),d.revenue,amount)
+ }else if(groups.Marketplace.includes(k)){
+  settle(s,k,d,amount,post,adjust,fund)
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -252,4 +254,56 @@ export function quote(s,d){
  })
  check(Number.isSafeInteger(total),'Sale amount too large')
  return {items,amount:decimal(total)}
+}
+
+groups.Marketplace=['Online order','Withholding','Refund','Payout','Settlement deduction','Repay platform']
+Object.assign(forms,{
+ 'Online order':['channel','receivable','revenue','cogs','orders'],
+ Withholding:['order','tax','amount'],
+ Refund:['order','sku','quantity','restock','amount'],
+ Payout:['order','financial','amount'],
+ 'Settlement deduction':['order','expense','amount'],
+ 'Repay platform':['order','financial','amount']
+})
+function recordOrder(s,e,sold,gross,post){
+ const {name,date,channel,receivable,revenue,cogs,orders}=e.data
+ integer(orders)
+ check(lookup(s,'Account',receivable).type==='Asset','Choose a marketplace receivable')
+ post(receivable,revenue,gross)
+ s.orders={...s.orders,[e.id]:{id:e.id,name,date,channel,receivable,revenue,cogs,sold,gross,orders,withheld:0,refunds:0,fees:0,paid:0}}
+}
+export const outstanding=o=>o.gross-o.withheld-o.refunds-o.fees-o.paid
+function settle(s,k,d,amount,post,adjust,fund){
+ const original=s.orders?.[d.order]
+ check(original?.id&&original.date<=d.date,'Choose an approved order or batch and check the date')
+ const o={...original},ar=o.receivable
+ if(k==='Withholding'){
+  check(lookup(s,'Account',d.tax).type==='Asset'&&amount+o.withheld<=o.gross,'Check withholding amount and tax asset')
+  post(d.tax,ar,amount);o.withheld+=amount
+ }else if(k==='Settlement deduction'){
+  check(lookup(s,'Account',d.expense).type==='Expense'&&amount+o.fees<=o.gross,'Check deduction')
+  post(d.expense,ar,amount);o.fees+=amount
+ }else if(k==='Payout'){
+  check(outstanding(o)>0&&amount<=outstanding(o),'Payout exceeds outstanding proceeds')
+  post(fund(d.financial),ar,amount);o.paid+=amount
+ }else if(k==='Repay platform'){
+  check(amount<=-outstanding(o),'Repayment exceeds platform credit')
+  post(ar,fund(d.financial),amount);o.paid-=amount
+ }else if(k==='Refund'){
+  let left=integer(d.quantity),limit=0
+  check(['Yes','No'].includes(d.restock))
+  o.sold=o.sold.map(l=>{
+   if(l.sku!==d.sku||!left||!+l.quantity)return l
+   const n=Math.min(+l.quantity,left),cost=Math.round(l.cost*n/+l.quantity)
+   left-=n;limit+=n*cents(l.price)
+   if(d.restock==='Yes'){
+    adjust(l.sku,o.channel,n,cost,l.inventory)
+    post(l.inventory,o.cogs,cost)
+   }
+   return {...l,quantity:String(+l.quantity-n),cost:l.cost-cost}
+  })
+  check(!left&&amount<=limit,'Check refundable units and value')
+  post(o.revenue,ar,amount);o.refunds+=amount
+ }
+ s.orders={...s.orders,[d.order]:o}
 }

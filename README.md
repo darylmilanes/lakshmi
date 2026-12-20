@@ -1,4 +1,4 @@
-# Lakshmi Books · v1.3
+# Lakshmi Books · v1.9
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
 
@@ -25,4 +25,16 @@ The append-only Firestore stream uses authenticated actor IDs, server timestamps
 
 Default approval requires all eligible admins in any order. Requester, linked participant, targeted admin and declared beneficiary are excluded. Amount policies use cash contribution or journal total, otherwise zero. A temporary absence needs two independent approvals and an expiry. If no eligible quorum exists the action is blocked. Administrator or policy changes mark outstanding requests for review. Keep at least three active administrators after setup. Settings and team records do not establish legal ownership.
 
-v1.3 covers manual journals. Sales, product CSV, inventory, automatic operational posting and period close are later releases.
+## Operations in v1.4–v1.9
+
+Use the Operations section in the sidebar or the home shortcuts. All operation requests, including sales, use the approval rules. Stock and ledger changes take effect together on final approval. Pending sales do not reserve stock. Reject and resubmit if approval fails because prices, availability or counts changed. Use a unique reference per activity type and enter stock movements chronologically.
+
+1. Configure sales channels and financial accounts. Create ledger accounts for bank/cash, inventory, receivable, tax and advances (Asset), supplier and reimbursement payables (Liability), capital and opening equity (Equity), revenue (Revenue), cost of sales (Cost of sales) and expenses (Expense).
+2. Products offers Supplier, Product and Price CSV templates, previews and exports. Import in that order, approving each batch before using its records. Use UTF-8, exact headers, plain decimal numbers and one row per distinct SKU/variation. Keep leading zeros as text in Excel. Supplier and channel columns use exact names. Base price is per unit. Channel prices override it. Imports add new records only. Edit existing records individually. Each batch accepts up to 500 rows and 500 KB.
+3. Use Treasury → Link account once per cash or bank account. Post opening funds or contributions only once. Configured contributor amounts are plans. Use Deposits and Withdrawals with an appropriate offset. A fund transfer moves value between linked ledgers.
+4. Receive existing goods with Stock receipt and an opening offset. Use Spending for purchases instead of recording the same receipt twice. Quantities are whole units or packs. Amount is the full cost for the line. Use separate references per purchase line. Each channel tracks its own moving average cost. A transfer moves carrying value without revenue. Counts use the current average and an adjustment account. For a zero balance, receive new stock at an explicit cost.
+5. Credit purchases create bills. Installments apply to one bill at a time. Record a reimbursement claim before paying it. Clear advances via expenses or cash returns. Link personal claims to the affected administrator.
+6. Sales records paid sales with one or more product lines in base units. Choose consolidated for a daily total with an order count. Use Marketplace → Online order for an unpaid platform order or daily batch instead of entering it again in Sales. Both paths reduce inventory and post cost of sales.
+7. Enter platform withholding, deductions, payouts and refunds against that order or batch. Refunds consume the specified units. Only mark restock when the goods are saleable again. Review the difference under Settlement reconciliation. Partial payouts remain open. Excess payouts are blocked. Repay platform clears a credit after a later refund. This is manual entry, without any external marketplace or bank API.
+
+Operations use two decimal places. Drafts support journal entries and notes. Operational forms require online submission in shared mode. Historical entries and balances require independent review before live use.

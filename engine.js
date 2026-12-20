@@ -38,7 +38,7 @@ function enact(s,e){
  }else change(s,e)
 }
 function validate(s,e){
- check(typeof e.data?.name==='string'||e.kind==='Policy'||e.kind==='Exception')
+ check(typeof e.data?.name==='string'||e.kind==='Price'||e.kind==='Policy'||e.kind==='Exception')
  check(types().includes(e.kind)&&e.data&&typeof e.data==='object')
  const copy={...s,entries:[...s.entries],records:{...s.records},admins:{...s.admins},policies:{...s.policies},exceptions:{...s.exceptions}}
  enact(copy,e)

@@ -51,8 +51,26 @@ test('policy changes require approval and reject excess allocation',()=>{
 })
 test('an expired absence restores the missing vote',()=>{
  const s=replay(events)
- s.exceptions.d.until='2000-01-01'
+ s.exceptions.d={...s.exceptions.d,until:'2000-01-01'}
  delete s.policies.Journal
  apply(s,{kind:'Journal',id:'pending',seq:99,data:journal,actor:'a',at:Date.now()})
  assert.equal(s.requests.pending.required,3)
+})
+test('catalog, channel price and inventory post only after final approval',()=>{
+ function approve(kind,data){
+  const id=add('a',kind,data)
+  vote('b',id);vote('c',id)
+  assert.equal(replay(events).requests[id].state,'Approved')
+ }
+ approve('Sales channel',{key:'retail',name:'Retail'})
+ approve('Product',{name:'Pen',sku:'X',key:'pen',supplier:'',price:'5',pack:'Box',barcode:'',brand:'',variation:'',unit:'pc',conversion:'10',minimum:'1'})
+ approve('Price',{key:'px',sku:'X',channel:'retail',price:'6'})
+ const id=add('a','Stock receipt',{name:'Stock',sku:'X',channel:'retail',quantity:'1',measure:'Pack',amount:'20',inventory:'100',offset:'300',date:'2027-01-01'})
+ vote('b',id)
+ assert.equal(replay(events).stock,undefined)
+ vote('c',id)
+ const state=replay(events)
+ assert.equal(Object.values(state.stock)[0].quantity,10)
+ assert.equal(state.entries.at(-1).amount,'20.00')
+ assert.equal(state.records.Price.px.price,'6')
 })

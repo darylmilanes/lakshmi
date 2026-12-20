@@ -1,8 +1,8 @@
-import {quote,balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
+import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.8', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.9', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -151,7 +151,7 @@ function revise(r){
  if(r.kind==='Exception')return exception(r.data)
  policy(r.data)
 }
-views.Approvals=()=>requests().map(r=>row('#'+r.seq+' · '+r.kind+' · '+(r.data.name||r.data.target||r.data.reason||''),r.state+' · '+r.votes.length+'/'+r.required+' · '+(s.admins[r.actor]||'Former admin')+(r.followup?' · Follow-up '+new Date(r.followup).toLocaleString():''),btn('Review',()=>decision(r),'active'))).join('')||'<section>No requests yet.</section>'
+views.Approvals=()=>requests().map(r=>row('#'+r.seq+' · '+r.kind+' · '+(r.data.name||r.data.sku||r.data.target||r.data.reason||''),r.state+' · '+r.votes.length+'/'+r.required+' · '+(s.admins[r.actor]||'Former admin')+(r.followup?' · Follow-up '+new Date(r.followup).toLocaleString():''),btn('Review',()=>decision(r),'active'))).join('')||'<section>No requests yet.</section>'
 function policy(d={}){
  dialog('Approval policy',field('target','Activity',d.target,[...Object.keys(schemas),'Journal',...kinds()])+field('count','Required votes · 0 means all eligible',d.count||0,'number')+field('threshold','Minimum amount · below this requires all',d.threshold||0,'number','required min="0" step=".01"'),x=>send('Policy',x),'Submit')
 }
@@ -220,9 +220,9 @@ function inputs(keys,d,table){
  if(k==='due')return field(k,'Due date',d.due,'date')
  if(k==='beneficiary'&&table!=='Withdrawal')return field(k,'Team member',d.beneficiary,Object.entries(s.admins))
  const label=labels[k]||k[0].toUpperCase()+k.slice(1)
- const val=d[k]??({conversion:1,minimum:0})[k]??''
+ const val=d[k]??({conversion:1,minimum:0,orders:1})[k]??''
  if(choices&&!(k==='sku'&&table==='Product'))return field(k,label,val,[['',optional?'None':'Select'],...choices],optional?'':'required')
- const numeric=['price','minimum','conversion','quantity','amount'].includes(k)
+ const numeric=['price','minimum','conversion','quantity','amount','orders'].includes(k)
  return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(['price','amount'].includes(k)?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
  }).join('')
 }
@@ -331,6 +331,17 @@ function saleLine(l={}){
 function readItems(){
  return [...modal.querySelectorAll('.saleLine')].map(el=>({sku:el.querySelector('select').value,quantity:el.querySelector('input').value}))
 }
+Object.assign(choices,{
+ receivable:'Asset',tax:'Asset',restock:['Yes','No'],
+ order:()=>Object.values(s.orders||{}).map(o=>[o.id,o.name+' · '+money(outstanding(o))])
+})
+Object.assign(labels,{receivable:'Marketplace receivable',tax:'Withholding tax asset',restock:'Returned to saleable stock?',order:'Order or daily batch',orders:'Number of orders'})
+summaries.Marketplace=()=>'<h2>Settlement reconciliation</h2>'+(
+ Object.values(s.orders||{}).reverse().map(o=>{
+  const left=outstanding(o)
+  return '<section><details><summary>'+h(o.name)+' · '+(left>0?'Pending ':left<0?'Due back ':'Reconciled ')+money(Math.abs(left))+'</summary>'+
+  row('Gross · '+o.orders+' orders',money(o.gross))+row('Withholding tax',money(o.withheld))+row('Refunds',money(o.refunds))+row('Other deductions',money(o.fees))+row('Expected proceeds',money(left+o.paid))+row('Net paid',money(o.paid))+btn('Payout',()=>operation('Payout',{order:o.id}),'active')+btn('Refund',()=>operation('Refund',{order:o.id}))+'</details></section>'
+ }).join('')||'<section>Enter an online order or a daily batch to track proceeds.</section>')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

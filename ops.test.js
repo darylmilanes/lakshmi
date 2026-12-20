@@ -65,3 +65,20 @@ test('channel pricing, COGS and atomic rejection on shortage',()=>{
  assert.equal(balance(s,'cost'),600)
  assert.equal(balance(s,'income'),-1500)
 })
+import {outstanding} from './ops.js'
+test('online order, tax, partial payout, return at original cost and reconciliation',()=>{
+ const data={channel:'online',receivable:'ar',revenue:'income',cogs:'cost',orders:'1'}
+ const order=run('Online order',{...data,...quote(s,{...data,items:[{sku:'001',quantity:3}]})})
+ assert.equal(outstanding(s.orders[order]),1800)
+ run('Withholding',{order,amount:'1',tax:'tax'})
+ run('Payout',{order,financial:'bank',amount:'10'})
+ run('Refund',{order,sku:'001',quantity:'1',restock:'Yes',amount:'6'})
+ assert.equal(stock(s,'001','online').quantity,8)
+ assert.equal(stock(s,'001','online').value,1600)
+ assert.equal(outstanding(s.orders[order]),100)
+ assert.throws(()=>run('Payout',{order,financial:'bank',amount:'2'}))
+ run('Payout',{order,financial:'bank',amount:'1'})
+ assert.equal(outstanding(s.orders[order]),0)
+ assert.equal(balance(s,'ar'),0)
+ for(const j of s.entries)assert(totals(s,j)>0)
+})
