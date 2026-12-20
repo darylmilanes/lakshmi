@@ -1,3 +1,4 @@
+import {dayKey,displayDate,choose,ask,refreshPicker,validateForm} from './controls.js'
 import {authMessage} from './signin.js'
 import {archive,recover} from './backup.js'
 import {alerts,upcoming} from './planning.js'
@@ -13,46 +14,138 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
-const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
+const icons={
+ Eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+ Hidden:'M3 3L21 21M3 12Q5 8 8 7M12 5Q18 5 22 12L19 16M16 18Q8 22 3 12',
+ 
+ Down:'M6 9l6 6 6-6',Back:'M15 5l-7 7 7 7',Bag:'M4 8h16l1 13H3ZM9 9V6a3 3 0 0 1 6 0v3',
+ Chart:'M4 19V9m8 10V4m8 15v-6',Calendar:'M3 5h18v16H3ZM7 2v6m10-6v6M3 10h18',
+ Exit:'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',Install:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+ Refresh:'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
+ Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'
 let actions=[]
 function btn(label,fn,cls='',title=''){
  const id=actions.push(fn)-1
  return '<button type="button" class="'+cls+'" data-i="'+id+'" '+(title?'aria-label="'+title+'"':'')+'>'+label+'</button>'
 }
-function error(e){const el=modal.open?modal.querySelector('.error'):$('.error')||$('output');(el||$('output')).textContent=e.message||e}
+function error(e){const el=(modal.open?modal.querySelector('.error'):$('.error'))||$('output');el.textContent=e.message||e;if(modal.open)el.scrollIntoView?.({block:'nearest'})}
 document.onclick=async e=>{
- if(e.target===modal&&e.clientX>modal.getBoundingClientRect().right)modal.close()
+ if(modal.open&&modal.classList.contains('menu')&&modal.contains(e.target)&&!e.target.closest('button,summary')){
+  e.preventDefault();modal.close();return
+ }
+ if(e.target===modal){
+  const r=modal.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)await dismiss()
+  return
+ }
+ const eye=e.target.closest('.eye')
+ if(eye){
+  e.preventDefault()
+  const input=eye.previousElementSibling,show=input.type==='password'
+  input.type=show?'text':'password'
+  eye.innerHTML=icon(show?'Hidden':'Eye')
+  eye.setAttribute('aria-label',show?'Hide password':'Show password')
+  return
+ }
+ const trigger=e.target.closest('.pick')
+ if(trigger){e.preventDefault();choose(trigger,new Set(s?.entries.map(j=>j.date)));return}
  const b=e.target.closest('[data-i]');if(!b)return
  b.disabled=true;try{await actions[b.dataset.i]()}catch(e){error(e)}finally{b.disabled=false}
 }
 function toast(t){clearTimeout(timer);$('output').textContent=t;timer=setTimeout(()=>$('output').textContent='',3000)}
 function field(k,label,value='',type='text',extra='required'){
  const attr=' name="'+k+'" '+extra
- return '<label>'+h(label)+(Array.isArray(type)?'<select'+attr+'>'+type.map(o=>{let [v,l]=Array.isArray(o)?o:[o,o];return '<option value="'+h(v)+'" '+(value===v?'selected':'')+'>'+h(l)+'</option>'}).join('')+'</select>':'<input type="'+type+'" value="'+h(value)+'"'+attr+'>')+'</label>'
+ const array=Array.isArray(type),custom=array||type==='date'||type==='datetime-local'
+ let caption='Select'
+ const list=array?type.map((item,i)=>{
+  const [v,l]=Array.isArray(item)?item:[item,item]
+  if(!i||value===v)caption=l
+  return '<option value="'+h(v)+'" '+(value===v?'selected':'')+'>'+h(l)+'</option>'
+ }).join(''):''
+ const control=array?'<select hidden'+attr+'>'+list+'</select>':'<input '+(custom?'hidden ':'')+'type="'+type+'" value="'+h(value)+'"'+attr+'>'
+ if(custom&&!array)caption=displayDate(value)
+ if(type==='password')return '<label class="field"><span>'+h(label)+'</span><span class="password">'+control+'<button type="button" class="eye iconButton" aria-label="Show password">'+icon('Eye')+'</button></span></label>'
+ const trigger=custom?'<button type="button" class="pick" data-label="'+h(label)+'" aria-haspopup="dialog" aria-label="'+h(label+', '+caption)+'"><span>'+h(caption)+'</span>'+icon(array?'Down':'Calendar')+'</button>':''
+ return '<label class="field"><span>'+h(label)+(extra.includes('required')||extra.includes('readonly')?'':' · optional')+'</span>'+control+trigger+'</label>'
 }
+let dirty=false,submitting=false
+async function dismiss(){
+ if(submitting)return
+ if(!modal.classList.contains('menu')&&dirty&&!await ask('Discard unsaved changes?','Discard'))return
+ modal.close()
+}
+modal.oncancel=e=>{e.preventDefault();dismiss()}
 function dialog(title,body,save,label='Save'){
+ dirty=false
  modal.setAttribute?.('aria-label',title)
- modal.className=''
- modal.innerHTML='<div class="row"><h2 class="grow">'+h(title)+'</h2>'+btn(icon('Close'),()=>modal.close(),'','Close')+'</div><form>'+body+'<p class="error" role="alert"></p>'+(save?'<footer class="row">'+btn('Cancel',()=>modal.close())+'<button class="primary">'+label+'</button></footer>':'')+'</form>'
+ modal.className='sheetDialog'
+ modal.innerHTML='<div class="topline"><h2 class="grow" tabindex="-1" autofocus>'+h(title)+'</h2>'+btn(icon('Close'),dismiss,'iconButton','Close')+'</div><form novalidate>'+body+'<p class="error" role="alert"></p>'+(save?'<footer class="row">'+btn('Cancel',dismiss)+'<button class="primary">'+label+'</button></footer>':'')+'</form>'
  modal.showModal()
- modal.querySelector('form').onsubmit=async e=>{
- e.preventDefault();const b=e.submitter;if(b)b.disabled=true
- try{await save(Object.fromEntries(new FormData(e.target)));modal.close();draw()}catch(err){error(err)}finally{if(b)b.disabled=false}
+ modal.scrollTop=0
+ const form=modal.querySelector('form')
+ form.addEventListener?.('input',e=>{
+  if(save)dirty=true
+  e.target.removeAttribute('aria-invalid')
+  e.target.nextElementSibling?.removeAttribute('aria-invalid')
+ })
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(!save||submitting)return
+  const b=e.submitter
+  submitting=true
+  if(b)b.disabled=true
+  try{
+   validateForm(form)
+   await save(Object.fromEntries(new FormData(form)))
+   modal.close();draw()
+  }catch(err){error(err)}finally{submitting=false;if(b)b.disabled=false}
  }
 }
-const row=(title,detail='',action='')=>'<article class="row"><div class="grow"><strong>'+h(title)+'</strong><small>'+h(detail)+'</small></div>'+action+'</article>'
+const row=(title,detail='',action='')=>{
+ const tap=action.match(/^<button type="button" class="[^"]*" data-i="(\d+)"[^>]*>(Edit|View|Review|Details|Manage)<\/button>$/)
+ if(tap)return '<button class="record" type="button" data-i="'+tap[1]+'"><span class="grow"><strong>'+h(title)+'</strong><small>'+h(detail)+'</small></span>'+icon('Down')+'</button>'
+ return '<article class="row"><div class="grow"><strong>'+h(title)+'</strong><small>'+h(detail)+'</small></div>'+action+'</article>'
+}
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0);main.focus?.({preventScroll:true})}
+const menuGroups=[
+ ['Workspace',['Home','Team','Drafts','Configuration']],
+ ['Daily operations',['Sales','Marketplace','Spending','Products','Inventory','Treasury']],
+ ['Accounting',['Journal','Ledger','Reconciliation','Closing','Distributions']],
+ ['Performance',['Reports','Planning','Insights']],
+ ['Controls',['Approvals','Policies','Automation','Audit','Data']]
+]
+async function refreshApp(){
+ check(navigator.onLine,'Connect to refresh')
+ const registration=await navigator.serviceWorker?.getRegistration()
+ if(registration){
+  await registration.update()
+  const worker=registration.installing||registration.waiting
+  if(worker)await new Promise(resolve=>{
+   const timeout=setTimeout(resolve,6000)
+   const done=()=>{clearTimeout(timeout);resolve()}
+   navigator.serviceWorker.addEventListener('controllerchange',done,{once:true})
+   worker.addEventListener('statechange',()=>{if(['activated','redundant'].includes(worker.state))done()})
+  })
+ }
+ location.reload()
+}
 function menu(){
- dialog('Lakshmi · v'+version,(s.name?Object.entries({Operations:modules,Workspace:['Home','Team','Drafts','Configuration'],Controls:['Approvals','Policies','Audit'],Accounting:['Journal','Ledger']}).map(([label,items])=>'<details '+(items.includes(page)?'open':'')+'><summary>'+label+'</summary>'+items.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'</details>').join(''):'')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()
- const worker=reg?.installing
- if(worker)await new Promise(resolve=>{worker.onstatechange=()=>{if(['activated','redundant'].includes(worker.state))resolve()}})
- location.reload()})+btn('Sign out',logout))
  modal.className='menu'
+ modal.setAttribute?.('aria-label','Navigation')
+ const brand='<div class="brand"><img width="40" height="40" alt="" src="icon-192.png"><div><strong>Lakshmi</strong><small>v'+version+'</small></div></div>'
+ const groups=s.name?menuGroups.map(([label,items],i)=>'<details name="sections" '+(items.includes(page)?'open':'')+'><summary>'+icon(['Home','Bag','Ledger','Chart','Approvals'][i])+'<span>'+label+'</span>'+icon('Down')+'</summary>'+items.map(p=>btn(h(p),()=>go(p),p===page?'current':'')).join('')+'</details>').join(''):''
+ const tools=btn(icon('Install')+'Install app',async()=>{
+  if(install){await install.prompt();install=null}
+  else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')
+ })+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+'Sign out',async()=>{if(await ask('Sign out of Lakshmi?','Sign out'))await logout()},'danger')
+ modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+groups+'<div class="tools">'+tools+'</div><p role="alert" class="error"></p></div>'
+ modal.showModal()
+ modal.scrollTop=0
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
 navigator.serviceWorker?.register('./sw.js')
@@ -80,7 +173,7 @@ function load(list){events=list;s=replay(events);draw()}
 function login(){
  recovery=false
  synced=false;uid=null;practice=false;events=[];s=null;page='Home';modal.close();$('header').innerHTML=$('nav').innerHTML=''
- const form=cloud?'<form id="credentials">'+
+ const form=cloud?'<form id="credentials" novalidate>'+
   field('email','Email','','email','required autocomplete="username" autocapitalize="none"')+
   field('password','Password','','password','required autocomplete="current-password"')+
   '<button class="primary">Sign in</button>'+
@@ -97,7 +190,8 @@ async function authenticate(method){
  const el=$('#credentials')
  if(!el||el.dataset.busy)return
  const {email,password}=el.elements
- if(method==='reset'&&!email.reportValidity())return
+ if(method==='login'&&(!email.validity.valid||!password.value)){error('Enter your email and password.');return}
+ if(method==='reset'&&!email.validity.valid){error('Enter a valid email address.');return}
  el.dataset.busy='1'
  const buttons=main.querySelectorAll('button')
  buttons.forEach(b=>b.disabled=true)
@@ -123,7 +217,7 @@ function note(d={},id=-1){
 async function drafts(){
  if(recovery)return
  const a=await draftStore()
- if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>d.journal?entry(d.journal):note(d,i))+btn('Delete',async()=>{if(confirm('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
+ if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>d.journal?entry(d.journal):note(d,i))+btn('Delete',async()=>{if(await ask('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
 }
 function team(){
  return (practice?'<small>Practice only · switch users to test approvals.</small>':'')+btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
@@ -141,13 +235,13 @@ function draw(){
  if(!uid||!s)return
  if(s.name&&!Object.hasOwn(s.admins,uid))modal.close()
  if(!modal.open)actions=[]
- $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':synced?(postingURL?'Shared':'Pilot'):'Syncing')+'</small>'
+ $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="34" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small class="version">v'+version+'</small><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':synced?(postingURL?'Shared':'Pilot'):'Syncing')+'</small>'
  $('nav').innerHTML=''
  if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
  if(!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
- const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
@@ -210,16 +304,20 @@ function exception(d={}){
  dialog('Temporary absence',field('absent','Unavailable administrator',d.absent,Object.entries(s.admins).filter(([a])=>a!==uid))+field('reason','Reason',d.reason)+field('until','Until (local time)','','datetime-local'),x=>send('Exception',{...x,until:new Date(x.until).toISOString()}),'Submit')
 }
 views.Policies=()=>'<section>All eligible administrators approve in any order unless a policy applies. Requesters and identified beneficiaries cannot vote.</section>'+btn('New policy',()=>policy(),'primary')+btn('Temporary absence',()=>exception())+Object.values(s.policies).map(p=>row(p.target,(+p.count||'All')+' votes from '+p.threshold,btn('Edit',()=>policy(p)))).join('')+Object.values(s.exceptions).map(x=>row(s.admins[x.absent],x.reason+' · '+x.until)).join('')
-views.Audit=()=>s.audit.slice().reverse().map(e=>row('#'+e.seq+' · '+(e.invalid?'Ignored invalid event':e.kind),new Date(e.at).toLocaleString()+' · '+(s.admins[e.actor]||'Former administrator'),btn('Details',()=>dialog('Event #'+e.seq,'<p>'+h(JSON.stringify(e))+'</p>')))).join('')
+views.Audit=()=>s.audit.slice().reverse().map(e=>row('#'+e.seq+' · '+(e.invalid?'Ignored invalid event':e.kind),new Date(e.at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})+' · '+(s.admins[e.actor]||'Former administrator'),btn('Details',()=>dialog('Event #'+e.seq,'<p>'+h(JSON.stringify(e))+'</p>')))).join('')
 schemas.Account={name:'Account name',code:'Unique account code',type:['Classification',['Asset','Liability','Equity','Revenue','Cost of sales','Expense']]}
 menus.push('Journal','Ledger')
 tabs.splice(2,0,'Ledger')
-const money=n=>s.currency+' '+(n/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const formats=new Map()
+function money(n){
+ if(!formats.has(s.currency))formats.set(s.currency,new Intl.NumberFormat('en-PH',{style:'currency',currency:s.currency,minimumFractionDigits:2,maximumFractionDigits:2}))
+ return formats.get(s.currency).format(n/100)
+}
 const accounts=()=>Object.values(s.records.Account||{}).sort((a,b)=>a.code.localeCompare(b.code))
 const accountName=id=>{const a=s.records.Account?.[id];return a?a.code+' · '+a.name:'Unknown'}
 function entry(d={}){
  if(accounts().length<2)return dialog('Chart of accounts','Add and approve two accounts first.'+btn('Add account',()=>edit('Account'),'active'))
- const today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
+ const today=dayKey()
  function line(l={}){
  return '<section class="line">'+field('account','Account',l.account,accounts().map(a=>[a.key,accountName(a.key)]))+'<div class="row">'+['debit','credit'].map(k=>field(k,k==='debit'?'Debit':'Credit',l[k],'number','step=".01" min="0" inputmode="decimal"')).join('')+btn('×',e=>{},'danger remove','Remove line')+'</div></section>'
  }
@@ -244,13 +342,13 @@ function entry(d={}){
 function journalDetails(j){
  return j.lines.map(l=>row(accountName(l.account),(+l.debit?'Debit ':'Credit ')+money(cents(+l.debit?l.debit:l.credit)))).join('')
 }
-views.Journal=()=>btn('New entry',()=>entry(),'primary')+btn('Chart of accounts',()=>go('Ledger'))+(s.entries.slice().reverse().map(j=>row(j.number+' · '+j.name,j.date+' · '+money(cents(j.amount)),btn('View',()=>dialog(j.number,journalDetails(j))))).join('')||'<section>No approved entries yet.</section>')
+views.Journal=()=>btn('New entry',()=>entry(),'primary')+btn('Chart of accounts',()=>go('Ledger'))+(s.entries.slice().reverse().map(j=>row(j.number+' · '+j.name,displayDate(j.date)+' · '+money(cents(j.amount)),btn('View',()=>dialog(j.number,journalDetails(j))))).join('')||'<section>No approved entries yet.</section>')
 function ledger(){
  const items=accounts().map(a=>{
  let balance=0
  const list=s.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).flatMap(j=>j.lines.filter(l=>l.account===a.key).map(l=>{
  const delta=cents(l.debit)-cents(l.credit);balance+=delta
- return row(j.date+' · '+j.number+' · '+j.name,(delta>0?'Dr ':'Cr ')+money(Math.abs(delta))+' · Balance '+money(Math.abs(balance))+(balance<0?' Cr':' Dr'))
+ return row(displayDate(j.date)+' · '+j.number+' · '+j.name,(delta>0?'Dr ':'Cr ')+money(Math.abs(delta))+' · Balance '+money(Math.abs(balance))+(balance<0?' Cr':' Dr'))
  }))
  return '<section><details><summary>'+h(accountName(a.key))+'<small>'+h(a.type)+' · '+money(Math.abs(balance))+(balance<0?' Cr':' Dr')+'</small></summary>'+btn('Edit account',()=>edit('Account',a))+list.join('')+'</details></section>'
  })
@@ -293,7 +391,7 @@ function importFile(k){
  const file=modal.querySelector('input').files[0]
  check(file&&file.size<=500000,'Choose a CSV under 500 KB')
  const data=parseCSV(s,k,await file.text(),modal.querySelector('select').value)
- if(confirm('Submit '+data.name+' including '+Object.keys(data.previous).length+' replacements?'))await send('CSV import',data)
+ if(await ask('Submit '+data.name+' including '+Object.keys(data.previous).length+' replacements?'))await send('CSV import',data)
  else throw Error('Import cancelled')
  },'Submit batch')
  modal.querySelector('form').onchange=async ()=>{
@@ -304,7 +402,7 @@ function importFile(k){
 }
 views.Products=()=>Object.keys(catalog).map(k=>'<section><details '+(k==='Product'?'open':'')+'><summary>'+k+' · '+rows(s,k).length+'</summary>'+btn('+ Add',()=>catalogForm(k),'primary')+btn('Template',()=>download(k,true))+btn('Import',()=>importFile(k))+btn('Export',()=>download(k,false))+field('filter','Search','','search','')+'<div>'+rows(s,k).map(r=>row([r.sku,r.name,r.variation].filter(Boolean).join(' · '),k==='Supplier'?r.contact:(r.channel?s.records['Sales channel'][r.channel].name+' · ':'')+money(cents(r.price)),btn('Edit',()=>catalogForm(k,r)))).join('')+'</div></details></section>').join('')
 document.addEventListener('input',e=>{
- if(e.target.name==='filter')for(const el of e.target.parentNode.nextElementSibling.children)el.style.display=el.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none'
+ if(e.target.name==='filter')for(const el of e.target.closest('label').nextElementSibling.children)el.style.display=el.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none'
 })
 Object.assign(labels,{amount:'Total amount',inventory:'Inventory asset account',offset:'Offset account',destination:'Destination channel',measure:'Quantity expressed in'})
 const choices={inventory:'Asset',offset:'*',destination:'Sales channel',measure:['Base','Pack']}
@@ -315,7 +413,7 @@ function extraOptions(k){
  if(list==='Sales channel')return options(s,list)
  if(list)return accounts().filter(a=>list==='*'||a.type===list).map(a=>[a.key,accountName(a.key)])
 }
-function todayLocal(){return new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function todayLocal(){return dayKey()}
 function operation(k,d={}){
  const sale=groups.Sales.includes(k)||k==='Online order'
  const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
@@ -354,10 +452,10 @@ function operation(k,d={}){
  if(k==='Profit allocation'){form.oninput=()=>previewPlan(form);previewPlan(form);return}
  if(k==='Close period'){form.oninput=()=>closePreview(form);closePreview(form);return}
  if(isCount(k)){form.oninput=e=>recPreview(form,k,['financial','date'].includes(e.target.name));recPreview(form,k,true)}else{form.oninput=estimate;estimate()}
- if(k==='Adjust variance'){form.date.readOnly=true;form.review.onchange=()=>{const r=Object.values(s.reviews).find(v=>v.id===form.review.value);if(r)form.date.value=r.date}}
+ if(k==='Adjust variance'){form.date.readOnly=true;refreshPicker(form.date);form.review.onchange=()=>{const r=Object.values(s.reviews).find(v=>v.id===form.review.value);if(r){form.date.value=r.date;refreshPicker(form.date)}}}
 }
 function activity(group){
- return (s.operations||[]).filter(o=>groups[group].includes(o.kind)).reverse().map(o=>row(o.data.name,o.kind+' · '+o.data.date,btn('Details',()=>dialog(o.kind,details(o.data)+describe({movements:o.movements}))))).join('')
+ return (s.operations||[]).filter(o=>groups[group].includes(o.kind)).reverse().map(o=>row(o.data.name,o.kind+' · '+displayDate(o.data.date),btn('Details',()=>dialog(o.kind,details(o.data)+describe({movements:o.movements}))))).join('')
 }
 function details(d){
  const out={}
@@ -414,7 +512,7 @@ summaries.Marketplace=()=>'<h2>Settlement reconciliation</h2>'+(
  }).join('')||'<section>Enter an online order or a daily batch to track proceeds.</section>')
 let period={from:'',to:todayLocal()}
 function rangeButton(){
- return btn((period.from||'Beginning')+' – '+period.to,()=>dialog('Reporting dates',field('from','From · optional',period.from,'date','')+field('to','Through',period.to,'date'),d=>{
+ return btn((period.from?displayDate(period.from):'Beginning')+' – '+displayDate(period.to),()=>dialog('Reporting dates',field('from','From · optional',period.from,'date','')+field('to','Through',period.to,'date'),d=>{
  check(d.from<=d.to,'Check date range');period=d
  },'Apply'),'active')
 }
@@ -423,7 +521,7 @@ function dashboard(){
  const trend=Object.entries(f.months).sort().slice(-12)
  const max=Math.max(1,...trend.map(([,n])=>Math.abs(n)))
  const tiles=[['Net sales',f.revenue],['Gross profit',f.gross],['Cash position',f.cash],['Inventory value',f.inventory]]
- return rangeButton()+btn('Reports',()=>go('Reports'))+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" aria-label="Sales magnitude" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+period.to+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
+ return rangeButton()+btn('Reports',()=>go('Reports'))+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" aria-label="Sales magnitude" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+displayDate(period.to)+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
 }
 let selected=reports[0]
 function statement(title,table,dates=period){
@@ -460,18 +558,18 @@ summaries.Reconciliation=()=>'<h2>Latest checks</h2>'+rows(s,'Financial account'
  if(!r)return row(a.name,'No count recorded')
  if(reconcile(s,r).book!==r.book+(r.variance-r.remaining))return row(a.name,'Activity changed · recheck '+r.date)
  const overdue=Date.parse(todayLocal())-Date.parse(r.date)>=7*86400000
- return row(a.name,r.date+' · '+(r.remaining?money(r.remaining)+' difference':'Balanced')+(overdue?' · Review due':''),r.remaining?btn('Adjust',()=>operation('Adjust variance',{date:r.date,review:r.id}),'warn'):'')
+ return row(a.name,displayDate(r.date)+' · '+(r.remaining?money(r.remaining)+' difference':'Balanced')+(overdue?' · Review due':''),r.remaining?btn('Adjust',()=>operation('Adjust variance',{date:r.date,review:r.id}),'warn'):'')
 }).join('')+'<h2>Inventory discrepancies</h2>'+(s.operations||[]).filter(o=>o.kind==='Physical count'&&o.movements.length).map(o=>row(o.data.sku+' · '+o.data.date,'Count '+o.data.quantity+' · Change '+o.movements[0].qty+' · '+money(o.movements[0].value))).join('')
 Object.assign(labels,{frequency:'Period containing selected date',periodId:'Locked period',reason:'Reason or review notes'})
 choices.frequency=['Monthly','Quarterly','Annual']
-choices.periodId=()=>Object.values(s.closed||{}).map(p=>[p.id,p.frequency+' · '+p.from+' – '+p.to])
+choices.periodId=()=>Object.values(s.closed||{}).map(p=>[p.id,p.frequency+' · '+displayDate(p.from)+' – '+displayDate(p.to)])
 function closePreview(form){
  const x=Object.fromEntries(new FormData(form))
  if(!x.frequency||!x.date)return
  const p=bounds(x.frequency,x.date),info=closeChecks(s,p)
- $('#estimate').textContent=p.from+' – '+p.to+' · '+info.entries+' journals · '+info.waiting+' pending · '+info.unresolved+' unresolved'
+ $('#estimate').textContent=displayDate(p.from)+' – '+displayDate(p.to)+' · '+info.entries+' journals · '+info.waiting+' pending · '+info.unresolved+' unresolved'
 }
-summaries.Closing=()=>'<h2>Locked periods</h2><small>Each overlapping lock requires its own approved reopening.</small>'+Object.values(s.closed||{}).map(p=>row(p.frequency,p.from+' – '+p.to,btn('Reopen',()=>operation('Reopen period',{periodId:p.id})))).join('')
+summaries.Closing=()=>'<h2>Locked periods</h2><small>Each overlapping lock requires its own approved reopening.</small>'+Object.values(s.closed||{}).map(p=>row(p.frequency,displayDate(p.from)+' – '+displayDate(p.to),btn('Reopen',()=>operation('Reopen period',{periodId:p.id})))).join('')
 const person=id=>s.records.Contributor?.[id]?.name||'Participant'
 labels.reserve='Retain in business (%)'
 labels.allocation='Approved allocation'
@@ -484,7 +582,7 @@ function previewPlan(form){
  }catch(e){$('#estimate').textContent=e.message}
 }
 function simulateDialog(){
- dialog('Profit simulator',field('periodId','Period','preview',[['preview',(period.from||'Beginning')+' – '+period.to],...choices.periodId()])+inputs(['reserve'],{},'Simulation')+'<div id="estimate"></div>')
+ dialog('Profit simulator',field('periodId','Period','preview',[['preview',(period.from?displayDate(period.from):'Beginning')+' – '+displayDate(period.to)],...choices.periodId()])+inputs(['reserve'],{},'Simulation')+'<div id="estimate"></div>')
  modal.querySelector('form').oninput=e=>previewPlan(e.currentTarget);previewPlan(modal.querySelector('form'))
 }
 let statementId=''
@@ -492,7 +590,7 @@ summaries.Distributions=()=>{
  const list=options(s,'Contributor')
  if(!list.some(([id])=>id===statementId))statementId=list[0]?.[0]||''
  return btn('Simulate profit sharing',simulateDialog,'primary')+
- Object.values(s.plans||{}).map(p=>row(p.from+' – '+p.to,'Reserved '+money(p.kept)+' · Distribution pool '+money(p.pool))).join('')+
+ Object.values(s.plans||{}).map(p=>row(displayDate(p.from)+' – '+displayDate(p.to),'Reserved '+money(p.kept)+' · Distribution pool '+money(p.pool))).join('')+
  Object.values(s.allocations||{}).map(a=>row(person(a.contributor)+' · '+a.name,'Outstanding '+money(a.remaining))).join('')+
  '<h2>Individual statement</h2>'+(statementId?rangeButton()+field('statement','Contributor',statementId,list)+statement('Statement – '+person(statementId),participant(s,statementId,period.from,period.to)):'<p>Configure contributors and profit percentages first.</p>')
 }
@@ -501,7 +599,7 @@ function planCards(){
  const list=measures(s,period.to)
  return rangeButton()+'<p>Period to date through '+h(period.to)+'</p>'+list.map(({d,p,target,actual,gap,margin})=>{
   const fmt=n=>n==null?'No revenue':margin?(n/100).toFixed(2)+'%':money(n)
-  return row(d.metric+' · '+(d.expense?accountName(d.expense):d.name),p.from+' – '+p.to+' · Actual '+fmt(actual)+' / '+fmt(target),gap==null?'':'<small class="'+(gap<0?'warn':'')+'">'+(gap<0?'Gap ':'Ahead ')+fmt(Math.abs(gap))+'</small>')
+  return row(d.metric+' · '+(d.expense?accountName(d.expense):d.name),displayDate(p.from)+' – '+displayDate(p.to)+' · Actual '+fmt(actual)+' / '+fmt(target),gap==null?'':'<small class="'+(gap<0?'warn':'')+'">'+(gap<0?'Gap ':'Ahead ')+fmt(Math.abs(gap))+'</small>')
  }).join('')+'<small>Approved revisions with the same period, metric and expense account replace the earlier target. Limits are advisory.</small>'
 }
 summaries.Planning=planCards
@@ -533,7 +631,7 @@ function batch(){
  dialog('Batch approvals',list.map(r=>'<section><label class="row"><input type="checkbox" name="ids" value="'+h(r.id)+'">'+h(r.kind+' · '+r.data.name+' · '+money(cents(r.data.amount)))+'</label><details><summary>Details</summary>'+details(r.data)+'</details></section>').join('')||'<p>No eligible routine requests.</p>',list.length?async()=>{
   const ids=new FormData(modal.querySelector('form')).getAll('ids')
   check(ids.length>0,'Select requests')
-  check(confirm('Approve '+ids.length+' requests together?'),'Cancelled')
+  check(await ask('Approve '+ids.length+' requests together?'),'Cancelled')
   await send('Batch approval',{ids})
  }:null,'Approve selected')
 }
@@ -557,7 +655,7 @@ function restoreDialog(){
  dialog('Restore separate copy','<p>Open an isolated, read-only copy for this session. This will not overwrite any books.</p><input type="file" aria-label="Backup" required>'+field('secret','Backup passphrase','','password'),async d=>{
   const f=modal.querySelector('input[type=file]').files[0]
   const b=await recover(await f.arrayBuffer(),d.secret)
-  check(confirm('Open '+b.state.name+' · '+b.events.length+' events · '+b.state.entries.length+' journals · '+b.created+'?'),'Cancelled')
+  check(await ask('Open '+b.state.name+' · '+b.events.length+' events · '+b.state.entries.length+' journals · '+b.created+'?'),'Cancelled')
   stop?.();recovery=true;practice=false;uid=Object.keys(b.state.admins)[0];page='Home';load(b.events)
  },'Verify and open')
 }
@@ -576,6 +674,15 @@ window.addEventListener('storage',e=>{
   if(list.length>events.length){load(list);toast('Updated from another tab')}
  }
 })
+function fitKeyboard(){
+ const viewport=window.visualViewport
+ if(!viewport||viewport.scale!==1)return
+ document.documentElement.style.setProperty('--usable',Math.floor(viewport.height-8)+'px')
+ document.documentElement.style.setProperty('--lift',Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop)+'px')
+}
+window.visualViewport?.addEventListener('resize',fitKeyboard)
+window.visualViewport?.addEventListener('scroll',fitKeyboard)
+fitKeyboard()
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

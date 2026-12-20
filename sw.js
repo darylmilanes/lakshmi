@@ -1,4 +1,4 @@
-const version='lakshmi-3.1', files=['./','index.html','style.css','app.js','config.js','engine.js','ops.js','finance.js','planning.js','backup.js','export.js','cloud.js','signin.js','manifest.webmanifest','favicon.ico','icon-192.png','icon-512.png']
+const version='lakshmi-3.2', files=['./','index.html','style.css','app.js','config.js','engine.js','ops.js','finance.js','planning.js','backup.js','export.js','cloud.js','signin.js','controls.js','manifest.webmanifest','favicon.ico','icon-192.png','icon-512.png']
 self.oninstall=e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('lakshmi-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))
 self.onfetch=e=>{

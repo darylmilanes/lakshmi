@@ -1,4 +1,4 @@
-# Lakshmi Books · v3.1
+# Lakshmi Books · v3.2
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
 
@@ -66,3 +66,9 @@ See [Release and deployment checks](RELEASE.md) before configuring shared access
 Firebase Authentication must have Email/Password and Google enabled. In Settings → Authorized domains, add each actual host without a protocol, path or port. Check darylmilanes.com, www.darylmilanes.com and darylmilanes.github.io only where used. The Firebase auth handler remains on lakshmi-f2ccd.firebaseapp.com. Google opens directly from a tap using the Firebase popup flow. Allow popups or use email sign-in if the browser blocks them.
 
 A Google login does not grant book access. Check the user's Firebase UID in Authentication and follow the shared setup for granting access. Test both methods on the deployed HTTPS site and on an installed iPhone PWA. Verify account selection, cancellation, sign-out, session restoration and denial of an unlisted user.
+
+## v3.2 compact interface
+
+The full-screen navigation overlay has its own brand header and grouped destinations. Tap unused space or press Escape to dismiss. Form controls retain keyboard operation. Button and field focus outlines are suppressed by request, which reduces visibility for keyboard-only navigation. Field text stays at 16px to avoid unwanted mobile zoom.
+
+Application choices, date and time selection, discard checks, confirmations, validation messages and notifications are rendered in the app. Calendar dots indicate journal activity. No holiday calendar is bundled. File selection, downloads, installation and Google authorization remain browser or operating-system surfaces. Test on a physical iPhone in both Safari and standalone mode before rollout, including keyboard resizing, landscape safe areas and scrolling to Sign out.
