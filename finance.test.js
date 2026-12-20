@@ -86,3 +86,18 @@ test('profit simulation, beneficiary exclusion, cash and reinvestment',()=>{
  assert.equal(financials(s).cash,13500)
  assert.equal(financials(s).profit,5000)
 })
+import {upcoming,recurringDate} from './planning.js'
+test('month end schedule, duplicate prevention and atomic batch voting',()=>{
+ const {s,submit,event}=book()
+ const recurring=submit('Recurring transaction',{name:'Rent plan',date:'2027-01-31',cadence:'Monthly',activity:'Expense',financial:'bank',offset:'cost',amount:'5'})
+ assert.equal(recurringDate('2028-01-31','Monthly',1),'2028-02-29')
+ const d={name:'First',expense:'cost',amount:'5',date:'2027-01-31',financial:'bank',recurring}
+ const one=event('Expense',d)
+ assert.throws(()=>event('Expense',d))
+ assert.equal(upcoming(s,'2027-03-01')[0].date,'2027-02-28')
+ const two=event('Deposit',{name:'Second',date:d.date,financial:'bank',amount:'9',offset:'income'})
+ assert.throws(()=>event('Batch approval',{ids:[one,'missing']},'b'))
+ assert.equal(s.requests[one].votes.length,0)
+ for(const a of ['b','c'])event('Batch approval',{ids:[one,two]},a)
+ assert.equal(financials(s).cash,15400)
+})

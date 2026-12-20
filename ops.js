@@ -263,6 +263,14 @@ function transact(s,e){
   if(k==='Minimum gross margin')check(amount<=10000,'Enter a percentage up to 100')
   const target={...d,metric:k}
   s.targets={...s.targets,[planKey(target)]:target}
+ }else if(k==='Recurring transaction'){
+  check(['Expense','Deposit'].includes(d.activity)&&['Weekly','Monthly','Quarterly','Annual'].includes(d.cadence))
+  const offset=lookup(s,'Account',d.offset)
+  check(d.name.length<=125&&fund(d.financial)!==d.offset&&(d.activity!=='Expense'||offset.type==='Expense'),'Check reference length and offset type')
+  s.schedules={...s.schedules,[e.id]:d}
+ }else if(k==='Stop recurrence'){
+  check(Object.hasOwn(s.schedules||{},d.schedule)&&!s.schedules[d.schedule].cancelled)
+  s.schedules={...s.schedules,[d.schedule]:{...s.schedules[d.schedule],cancelled:true}}
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -385,3 +393,7 @@ forms.Reinvest=['allocation','equity','amount']
 
 groups.Planning=['Expense budget','Sales target','Minimum gross margin','Cash reserve']
 for(const k of groups.Planning)forms[k]=['frequency',...(k==='Expense budget'?['expense']:[]),'amount']
+
+groups.Automation=['Recurring transaction','Stop recurrence']
+forms['Recurring transaction']=['activity','cadence','financial','offset','amount']
+forms['Stop recurrence']=['schedule']

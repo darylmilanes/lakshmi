@@ -1,3 +1,4 @@
+import {alerts,upcoming} from './planning.js'
 import {insights} from './planning.js'
 import {measures} from './planning.js'
 import {simulate,participant} from './finance.js'
@@ -10,7 +11,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.6', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.7', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -91,7 +92,7 @@ function admin(id='',name=''){
 function home(){
  const low=Object.values(s.stock||{}).filter(x=>x.quantity<=+product(s,x.sku).minimum).length
  
- return (low?btn(low+' low stock alerts',()=>go('Inventory'),'warn'):'')+dashboard()+'<div class="grid">'+[...modules,'Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
+ return (low?btn(low+' low stock alerts',()=>go('Inventory'),'warn'):'')+automationBadge()+dashboard()+'<div class="grid">'+[...modules,'Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
 }
 const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
 function draw(){
@@ -224,6 +225,7 @@ const labels={price:'Selling price',variation:'Variation',conversion:'Base units
 function inputs(keys,d,table){
  return keys.map(k=>{
  if(k==='amount'&&table==='Minimum gross margin')return field(k,'Gross margin (%)',d.amount,'number','required min="0.01" max="100" step=".01"')
+ if(k==='offset'&&table==='Recurring transaction')return field(k,'Expense or deposit offset',d[k],[['','Select'],...extraOptions(k)])
  if(k==='reserve')return field(k,labels.reserve,d.reserve??0,'number','required min="0" max="100" step=".01"')
  const choices=pick(k), optional=['contact','notes','barcode','variation','brand','pack'].includes(k)||table==='Product'&&k==='supplier'
  if(k==='due')return field(k,'Due date',d.due,'date')
@@ -470,6 +472,31 @@ views.Insights=()=>{
  breakdown('Product gross profit',r.products,k=>k+' · '+product(s,k).name,false)+
  breakdown('Channel contribution',r.channels,k=>s.records['Sales channel'][k].name,true)+
  '<small>Operational sales net of refunds. Channel contribution deducts marketplace fees. Manual journals and shared overhead are excluded from these breakdowns.</small>'
+}
+Object.assign(choices,{activity:['Expense','Deposit'],cadence:['Weekly','Monthly','Quarterly','Annual'],schedule:()=>Object.entries(s.schedules||{}).filter(([,d])=>!d.cancelled).map(([id,d])=>[id,d.name])})
+function dueDialog(o){
+ const d=s.schedules[o.id]
+ dialog('Submit scheduled '+o.kind,details(d)+'<p>'+h(o.date)+'</p>',()=>send(o.kind,{date:o.date,name:d.name+' · '+o.date,financial:d.financial,[o.kind==='Expense'?'expense':'offset']:d.offset,amount:d.amount,recurring:o.id}),'Submit')
+}
+function reminders(){
+ const today=todayLocal(),due=upcoming(s,today),warnings=alerts(s,today)
+ return '<h2>Due transactions</h2>'+(due.map(o=>row(o.name,o.date+' · '+money(cents(o.amount)),btn('Review',()=>dueDialog(o),'active'))).join('')||'<p>Nothing due</p>')+'<h2>Reminders and alerts</h2>'+(warnings.map(x=>row(x)).join('')||'<p>No outstanding alerts</p>')
+}
+summaries.Automation=reminders
+function batch(){
+ const list=requests().filter(r=>r.state==='Pending'&&!r.votes.includes(uid)&&eligibleNow(s,r,uid)&&['Expense','Deposit','Cash purchase','Installment','Individual sale','Consolidated sale','Online order'].includes(r.kind))
+ dialog('Batch approvals',list.map(r=>'<section><label class="row"><input type="checkbox" name="ids" value="'+h(r.id)+'">'+h(r.kind+' · '+r.data.name+' · '+money(cents(r.data.amount)))+'</label><details><summary>Details</summary>'+details(r.data)+'</details></section>').join('')||'<p>No eligible routine requests.</p>',list.length?async()=>{
+  const ids=new FormData(modal.querySelector('form')).getAll('ids')
+  check(ids.length>0,'Select requests')
+  check(confirm('Approve '+ids.length+' requests together?'),'Cancelled')
+  await send('Batch approval',{ids})
+ }:null,'Approve selected')
+}
+const singleApprovals=views.Approvals
+views.Approvals=()=>btn('Batch approvals',batch,'active')+singleApprovals()
+function automationBadge(){
+ const today=todayLocal(),count=upcoming(s,today).length+alerts(s,today).length
+ return count?btn(count+' reminders and alerts',()=>go('Automation'),'warn'):''
 }
 window.ononline=window.onoffline=()=>draw()
 login()

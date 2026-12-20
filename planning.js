@@ -57,3 +57,40 @@ export function insights(s,from,to){
   roi:investment>0?100*f.profit/investment:null,
   breakEven:f.revenue>0&&f.gross>0&&f.expenses>=0?Math.ceil(f.expenses*f.revenue/f.gross):null}
 }
+
+export function recurringDate(first,frequency,n){
+ const date=new Date(first+'T00:00:00Z')
+ if(frequency==='Weekly')date.setUTCDate(date.getUTCDate()+7*n)
+ else{
+  const day=date.getUTCDate()
+  date.setUTCDate(1);date.setUTCMonth(date.getUTCMonth()+n*({Monthly:1,Quarterly:3,Annual:12}[frequency]))
+  const end=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0))
+  date.setUTCDate(Math.min(day,end.getUTCDate()))
+ }
+ return date.toISOString().slice(0,10)
+}
+export function upcoming(s,today){
+ const list=[],used=new Set()
+ for(const r of Object.values(s.requests||{}))if(['Pending','Approved'].includes(r.state)&&r.data.recurring)used.add(r.data.recurring+'|'+r.data.date)
+ for(const [id,d] of Object.entries(s.schedules||{})){
+  if(d.cancelled)continue
+  for(let i=0;i<10000;i++){
+   const date=recurringDate(d.date,d.cadence,i)
+   if(date>today)break
+   if(!used.has(id+'|'+date)){
+    list.push({id,date,name:d.name,kind:d.activity,amount:d.amount})
+    break
+   }
+  }
+ }
+ return list
+}
+export function alerts(s,today){
+ const out=[]
+ for(const t of measures(s,today))if(t.gap!==null&&t.gap<0)out.push(t.d.metric+' · '+t.d.name+' below plan or over budget')
+ for(const x of Object.values(s.open||{}))if(x.remaining&&x.due&&x.due<=today)out.push('Payment due · '+x.ref)
+ for(const x of Object.values(s.reviews||{}))if(x.remaining||Date.parse(today)-Date.parse(x.date)>=604800000)out.push('Review account · '+x.name)
+ for(const r of Object.values(s.requests||{}))if(r.state==='Pending'&&Date.parse(today)-r.at>=3*86400000)out.push('Awaiting approval · #'+r.seq)
+ for(const a of financials(s,'',today).funds)if(a.end<0)out.push('Negative balance · '+a.name)
+ return out
+}

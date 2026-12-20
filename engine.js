@@ -67,6 +67,16 @@ export function apply(s,e){
  s.name=d.name;s.currency=d.currency;s.admins[actor]=d.person;return
  }
  check(Object.hasOwn(s.admins,actor),'Active administrator required')
+ if(kind==='Batch approval'){
+  check(Array.isArray(d.ids)&&d.ids.length&&d.ids.length<=30&&new Set(d.ids).size===d.ids.length,'Select 1–30 distinct requests')
+  const next=structuredClone(s)
+  for(const id of d.ids){
+   const r=next.requests[id]
+   check(r&&['Expense','Deposit','Cash purchase','Installment','Individual sale','Consolidated sale','Online order'].includes(r.kind),'Select routine transactions only')
+   apply(next,{...e,kind:'Vote',data:{id,decision:'Approve'}})
+  }
+  Object.assign(s,next);return
+ }
  if(kind==='Vote'||kind==='Reminder'){
  const r=Object.hasOwn(s.requests,d.id)?s.requests[d.id]:null
  check(r?.state==='Pending','No longer pending')
@@ -91,6 +101,11 @@ export function apply(s,e){
  return
  }
  validate(s,e)
+ if(d.recurring){
+  const rule=s.schedules?.[d.recurring]
+  check(rule&&!rule.cancelled&&rule.activity===kind&&rule.amount===d.amount&&rule.financial===d.financial&&rule.offset===(d.expense||d.offset),'Schedule changed')
+  check(!Object.values(s.requests).some(r=>r.data.recurring===d.recurring&&r.data.date===d.date&&['Approved','Pending'].includes(r.state)),'Occurrence already submitted')
+ }
  if(Object.keys(s.admins).length===1&&kind==='Administrator'&&d.status==='Active'&&d.uid!==actor&&!s.started){
  enact(s,e);s.started=true;return
  }
