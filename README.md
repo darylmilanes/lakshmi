@@ -1,4 +1,4 @@
-# Lakshmi Books · v3.3.1
+# Lakshmi Books · v3.3.2
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Sandbox uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in Sandbox.
 
@@ -81,4 +81,8 @@ Sign up creates a Firebase email account only. Team authorization is still requi
 
 Open Sandbox from the sign-in screen. Paper Grove Supplies is a fictional, device-local workspace with four administrators, 40 posted journals, two sales channels, stock movements and a pending expense. Use Team → Switch to complete approvals. Changes persist in this browser, separately from shared books.
 
-My local books opens the original lakshmi.practice storage and its existing drafts. If it is empty, open the same browser profile, site and installation used previously. Sample books switches back. Never clear site data to refresh the app. Dashboard and Reports are pinned above the sidebar groups even before business setup.
+My local books opens the original lakshmi.practice storage and its existing drafts. If it is empty, open the same browser profile, site and installation used previously. Sample books switches back. Never clear site data to refresh the app. The full navigation remains available before business setup.
+
+## v3.3.2 navigation
+
+The six sidebar sections follow work type. The section containing the current screen opens automatically. Find a page searches across sections and task descriptions. Analysis contains Dashboard, Reports, Planning and Insights. Oversight shows a count of requests eligible for your vote. Drafts are hidden in read-only recovery. Sandbox switching is local only, and installation help is hidden when running standalone.

@@ -1,3 +1,4 @@
+import {navigation,pageLabel} from './navigation.js'
 import {readSandbox,sampleKey,originalKey} from './sandbox.js'
 import {dayKey,displayDate,choose,ask,refreshPicker,validateForm} from './controls.js'
 import {authMessage} from './signin.js'
@@ -15,10 +16,11 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
+ Stock:'M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
  Eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
  Hidden:'M3 3L21 21M3 12Q5 8 8 7M12 5Q18 5 22 12L19 16M16 18Q8 22 3 12',
  
@@ -35,7 +37,7 @@ function btn(label,fn,cls='',title=''){
 }
 function error(e){const el=(modal.open?modal.querySelector('.error'):$('.error'))||$('output');el.textContent=e.message||e;if(modal.open)el.scrollIntoView?.({block:'nearest'})}
 document.onclick=async e=>{
- if(modal.open&&modal.classList.contains('menu')&&modal.contains(e.target)&&!e.target.closest('button,summary')){
+ if(modal.open&&modal.classList.contains('menu')&&modal.contains(e.target)&&!e.target.closest('button,summary,input')){
   e.preventDefault();modal.close();return
  }
  if(e.target===modal){
@@ -113,13 +115,6 @@ const row=(title,detail='',action='')=>{
 }
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0);main.focus?.({preventScroll:true})}
-const menuGroups=[
- ['Workspace',['Team','Drafts','Configuration']],
- ['Daily operations',['Sales','Marketplace','Spending','Products','Inventory','Treasury']],
- ['Accounting',['Journal','Ledger','Reconciliation','Closing','Distributions']],
- ['Performance',['Planning','Insights']],
- ['Controls',['Approvals','Policies','Automation','Audit','Data']]
-]
 async function refreshApp(){
  check(navigator.onLine,'Connect to refresh')
  const registration=await navigator.serviceWorker?.getRegistration()
@@ -138,16 +133,36 @@ async function refreshApp(){
 function menu(){
  modal.className='menu'
  modal.setAttribute?.('aria-label','Navigation')
- const brand='<div class="brand"><img width="40" height="40" alt="" src="icon-192.png"><div><strong>Lakshmi</strong><small>v'+version+'</small></div></div>'
- const shortcuts=btn(icon('Home')+'Dashboard',()=>go('Home'),page==='Home'?'current':'')+
-  btn(icon('Chart')+'Reports',()=>go('Reports'),page==='Reports'?'current':'')
- const switcher=practice?btn(icon('Bag')+(localKey===sampleKey?'My local books':'Sample books'),()=>openSandbox(localKey===sampleKey?originalKey:sampleKey)):''
- const groups=menuGroups.map(([label,items],i)=>'<details name="sections" '+(items.includes(page)?'open':'')+'><summary>'+icon(['Home','Bag','Ledger','Chart','Approvals'][i])+'<span>'+label+'</span>'+icon('Down')+'</summary>'+items.map(p=>btn(h(p),()=>go(p),p===page?'current':'')).join('')+'</details>').join('')
- const tools=btn(icon('Install')+'Install app',async()=>{
+ const context={page,recovery,sandbox:practice,sample:localKey===sampleKey,
+  standalone:Boolean(window.navigator?.standalone||window.matchMedia?.('(display-mode: standalone)').matches)}
+ const model=navigation(context)
+ const brand='<div class="brand"><img width="40" height="40" alt="" src="icon-192.png"><div><strong>Lakshmi</strong><small>'+h(recovery?'Read-only copy':practice?'Sandbox':s.name||'Setup')+' · v'+version+'</small></div></div>'
+ const waiting=requests().filter(r=>r.state==='Pending'&&!r.votes.includes(uid)&&eligibleNow(s,r,uid)).length
+ const badge=waiting&&!recovery?'<small class="count" aria-label="'+waiting+' awaiting your approval">'+waiting+'</small>':''
+ const links=new Map(model.groups.flatMap(g=>g.items).map(p=>[p,btn(h(pageLabel(p)),()=>go(p),p===page?'current':'').replace('<button ',p===page?'<button aria-current="page" ':'<button ')]))
+ function sections(view){
+  return view.groups.map(({name,icon:key,items,open})=>{
+   const count=items.includes('Approvals')?badge:''
+   return '<details '+(view.searching?'':'name="sections" ')+(open?'open':'')+'><summary>'+icon(key)+'<span>'+name+'</span>'+count+icon('Down')+'</summary>'+items.map(p=>links.get(p)).join('')+'</details>'
+  }).join('')||'<p role="status">No matching pages</p>'
+ }
+ const switcher=model.switchLabel?btn(icon('Bag')+model.switchLabel,()=>openSandbox(sampleKey===localKey?originalKey:sampleKey)):''
+ const installAction=model.showInstall?btn(icon('Install')+'Install app',async()=>{
   if(install){await install.prompt();install=null}
   else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')
- })+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+'Sign out',async()=>{if(await ask('Sign out of Lakshmi?','Sign out'))await logout()},'danger')
- modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+shortcuts+switcher+groups+'<div class="tools">'+tools+'</div><p role="alert" class="error"></p></div>'
+ }):''
+ const tools=switcher+installAction+btn(icon('Refresh')+'Refresh app',refreshApp)+btn(icon('Exit')+model.exit,async()=>{
+  if(await ask(model.exit+'?',model.exit))await logout()
+ },'danger')
+ modal.innerHTML='<div class="menuBody" tabindex="-1" autofocus>'+brand+
+  '<input type="search" id="pageSearch" aria-label="Find a page" placeholder="Find a page" autocomplete="off">'+
+  '<div id="sections">'+sections(model)+'</div><div class="tools">'+tools+'</div><p role="alert" class="error"></p></div>'
+ const filter=modal.querySelector('#pageSearch')
+ filter.oninput=()=>{
+  const view=navigation({...context,query:filter.value})
+  modal.querySelector('#sections').innerHTML=sections(view)
+  modal.querySelector('.tools').hidden=view.searching
+ }
  modal.showModal()
  modal.scrollTop=0
 }
@@ -270,9 +285,9 @@ function draw(){
  if(!s.name)s.currency='PHP'
  const sandbox=practice?'<div class="sandboxBar"><small>'+ (localKey===sampleKey?'Sample data · Saved on this device':'My local books · This device only')+'</small>'+btn(localKey===sampleKey?'My local books':'Sample books',()=>openSandbox(localKey===sampleKey?originalKey:sampleKey),'active')+'</div>':''
  if(s.name&&!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
- $('nav').innerHTML=tabs.map(p=>btn(icon(p)+(p==='Home'?'Dashboard':p),()=>go(p),p===page?'active':'')).join('')
+ $('nav').innerHTML=tabs.filter(p=>!recovery||p!=='Drafts').map(p=>btn(icon(p)+pageLabel(p),()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
- const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=sandbox+setup+(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(page==='Home'?'Dashboard':page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=sandbox+setup+(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="topline pageTitle">'+(tabs.includes(page)?'':btn(icon('Back'),()=>go('Home'),'iconButton','Back to home'))+'<h1 class="grow">'+h(pageLabel(page))+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
