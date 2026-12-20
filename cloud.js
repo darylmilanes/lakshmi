@@ -8,9 +8,23 @@ export async function connect(ready){
  login:(email,password)=>a.signInWithEmailAndPassword(auth,email,password),
  reset:email=>a.sendPasswordResetEmail(auth,email),
  logout:()=>a.signOut(auth),
- watch:(cb,fail)=>f.onSnapshot(f.query(events,f.orderBy('seq')),{includeMetadataChanges:true},s=>{
- if(!s.metadata.hasPendingWrites&&!s.metadata.fromCache)cb(s.docs.map(d=>({...d.data(),id:d.id,at:d.data().at.toMillis()})))
- },fail),
+ watch:(cb,fail)=>{
+  let count=0,initial=true,previous=''
+  return f.onSnapshot(f.query(events,f.orderBy('seq')),{includeMetadataChanges:true},snap=>{
+   if(snap.metadata.hasPendingWrites||snap.metadata.fromCache)return
+   try{
+    const docs=snap.docs
+    if(!initial&&(docs.length<count||(count&&docs[count-1].id!==previous)))throw Error('Stream changed. Sign in again.')
+    if(!initial&&docs.length===count)return
+    const added=docs.slice(count).map((doc,i)=>{
+     const data=doc.data()
+     if(data.seq!==count+i+1)throw Error('Missing history. Sync paused.')
+     return {...data,id:doc.id,at:data.at.toMillis()}
+    })
+    cb(added,initial);initial=false;count=docs.length;previous=docs[count-1]?.id
+   }catch(err){fail(err)}
+  },fail)
+ },
  append:(event,n)=>f.runTransaction(db,async t=>{
  const h=await t.get(head)
  if((h.data()?.seq||0)!==n)throw Error('Records changed. Review and retry.')

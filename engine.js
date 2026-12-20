@@ -139,3 +139,13 @@ export function totals(s,d){
  check(dr===cr&&dr>0&&Number.isSafeInteger(dr)&&accounts.size>=2,'Use at least two accounts with equal debits and credits')
  return dr
 }
+
+// The server stream is immutable. Only verified, contiguous additions may extend a live state.
+export function extend(state,events){
+ let expected=state.audit.length
+ for(const e of events)check(e.seq===++expected,'Sync gap. Refresh before proceeding.')
+ for(const e of events){
+  try{apply(state,e);state.audit.push(e)}catch{state.audit.push({...e,invalid:true})}
+ }
+ return state
+}

@@ -109,3 +109,12 @@ test('encrypted backup restores validated events and rejects a wrong passphrase'
  assert.equal((await recover(bytes,'sample password')).state.name,'Books')
  await assert.rejects(recover(bytes,'wrong password'))
 })
+import {extend} from './engine.js'
+test('incremental sync rejects missing positions before mutating the books',()=>{
+ const e={kind:'Setup',data:{name:'Books',currency:'PHP',person:'Tester'},actor:'a',id:'first',seq:1,at:1}
+ const state=replay([])
+ assert.throws(()=>extend(state,[e,{...e,seq:3}]))
+ assert.equal(state.audit.length,0)
+ extend(state,[e]);assert.deepEqual(state,replay([e]))
+ assert.throws(()=>extend(state,[e]))
+})
