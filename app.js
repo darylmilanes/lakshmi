@@ -1,3 +1,4 @@
+import {simulate,participant} from './finance.js'
 import {bounds,closeChecks} from './finance.js'
 import {cashLines,reconcile} from './finance.js'
 import {report,reports} from './finance.js'
@@ -7,7 +8,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -220,6 +221,7 @@ function pick(k){
 const labels={price:'Selling price',variation:'Variation',conversion:'Base units per pack',minimum:'Low stock at',unit:'Base unit',pack:'Purchase unit',sku:'SKU'}
 function inputs(keys,d,table){
  return keys.map(k=>{
+ if(k==='reserve')return field(k,labels.reserve,d.reserve??0,'number','required min="0" max="100" step=".01"')
  const choices=pick(k), optional=['contact','notes','barcode','variation','brand','pack'].includes(k)||table==='Product'&&k==='supplier'
  if(k==='due')return field(k,'Due date',d.due,'date')
  if(k==='beneficiary'&&table!=='Withdrawal')return field(k,'Team member',d.beneficiary,Object.entries(s.admins))
@@ -268,6 +270,11 @@ function operation(k,d={}){
  const sale=groups.Sales.includes(k)||k==='Online order'
  const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
  dialog(k,body+(sale?'<div id="basket">'+(d.items||[{}]).map(saleLine).join('')+'</div>'+btn('+ Product',()=>{$('#basket').insertAdjacentHTML('beforeend',saleLine());estimate()}):'')+'<div id="outstanding"></div><p id="estimate"></p>',async x=>{
+  if(k==='Profit allocation'){
+   const plan=simulate(s,s.closed?.[x.periodId],x.reserve),part=plan.shares.find(a=>a.id===x.contributor)
+   x.snapshot=JSON.stringify(plan);x.amount=(part.amount/100).toFixed(2);x.beneficiary=part.admin
+  }
+  if(x.allocation){const a=s.allocations[x.allocation];x.beneficiary=a.beneficiary;x.contributor=a.contributor}
   if(k==='Close period')Object.assign(x,closeChecks(s,bounds(x.frequency,x.date)))
   if(isCount(k)){x.pending=new FormData(form).getAll('unmatched');delete x.unmatched;const r=reconcile(s,x);Object.assign(x,{book:r.book,variance:r.variance,transit:r.transit,amount:(Math.abs(r.variance)/100).toFixed(2)})}
   if(k==='Adjust variance'){const r=Object.values(s.reviews).find(v=>v.id===x.review);x.amount=(Math.abs(r.remaining)/100).toFixed(2);x.date=r.date}
@@ -294,6 +301,7 @@ function operation(k,d={}){
   }
  }
  if(sale)$('#basket').onclick=e=>{if(e.target.closest('.cut')){e.target.closest('.saleLine').remove();estimate()}}
+ if(k==='Profit allocation'){form.oninput=()=>previewPlan(form);previewPlan(form);return}
  if(k==='Close period'){form.oninput=()=>closePreview(form);closePreview(form);return}
  if(isCount(k)){form.oninput=e=>recPreview(form,k,['financial','date'].includes(e.target.name));recPreview(form,k,true)}else{form.oninput=estimate;estimate()}
  if(k==='Adjust variance'){form.date.readOnly=true;form.review.onchange=()=>{const r=Object.values(s.reviews).find(v=>v.id===form.review.value);if(r)form.date.value=r.date}}
@@ -304,6 +312,9 @@ function activity(group){
 function details(d){
  const out={}
  for(const [k,v] of Object.entries(d)){
+ if(['book','variance','transit','valuation'].includes(k)&&Number.isFinite(v)){out[k]=money(v);continue}
+ if(k==='snapshot'||k==='last')continue
+ if(k==='pending'&&Array.isArray(v)){out['Outstanding items']=v.map(id=>s.entries.find(j=>j.id===id)?.name||'Unknown').join(', ')||'None';continue}
  const o=pick(k)?.find(item=>Array.isArray(item)&&item[0]===v)
  out[labels[k]||k]=o?o[1]:v
  }
@@ -362,7 +373,7 @@ function dashboard(){
  const trend=Object.entries(f.months).sort().slice(-12)
  const max=Math.max(1,...trend.map(([,n])=>Math.abs(n)))
  const tiles=[['Net sales',f.revenue],['Gross profit',f.gross],['Cash position',f.cash],['Inventory value',f.inventory]]
- return rangeButton()+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+period.to+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
+ return rangeButton()+btn('Reports',()=>go('Reports'))+'<section class="hero"><small>'+h(s.name)+' · NET PROFIT</small><b>'+money(f.profit)+'</b>'+(f.revenue>0?(100*f.profit/f.revenue).toFixed(1)+'% margin':'No positive sales')+'</section><div class="grid">'+tiles.map(([label,n])=>'<article><small>'+label+'</small><strong>'+money(n)+'</strong></article>').join('')+'</div><section><h2>Sales by month</h2>'+(trend.map(([m,n])=>'<div class="row"><small>'+m+'</small><meter class="grow" min="0" max="'+max+'" value="'+Math.abs(n)+'"></meter>'+money(n)+'</div>').join('')||'<small>No posted revenue in this period.</small>')+'</section><details><summary>Cash accounts · '+period.to+'</summary>'+(f.funds.map(a=>row(a.name,money(a.end))).join('')||'<p>Link your bank and cash accounts in Treasury.</p>')+'</details>'
 }
 let selected=reports[0]
 function statement(title,table,dates=period){
@@ -397,6 +408,7 @@ choices.review=()=>Object.values(s.reviews||{}).filter(r=>r.remaining).map(r=>[r
 summaries.Reconciliation=()=>'<h2>Latest checks</h2>'+rows(s,'Financial account').map(a=>{
  const r=s.reviews?.[a.key]
  if(!r)return row(a.name,'No count recorded')
+ if(reconcile(s,r).book!==r.book+(r.variance-r.remaining))return row(a.name,'Activity changed · recheck '+r.date)
  const overdue=Date.parse(todayLocal())-Date.parse(r.date)>=7*86400000
  return row(a.name,r.date+' · '+(r.remaining?money(r.remaining)+' difference':'Balanced')+(overdue?' · Review due':''),r.remaining?btn('Adjust',()=>operation('Adjust variance',{date:r.date,review:r.id}),'warn'):'')
 }).join('')+'<h2>Inventory discrepancies</h2>'+(s.operations||[]).filter(o=>o.kind==='Physical count'&&o.movements.length).map(o=>row(o.data.sku+' · '+o.data.date,'Count '+o.data.quantity+' · Change '+o.movements[0].qty+' · '+money(o.movements[0].value))).join('')
@@ -410,6 +422,31 @@ function closePreview(form){
  $('#estimate').textContent=p.from+' – '+p.to+' · '+info.entries+' journals · '+info.waiting+' pending · '+info.unresolved+' unresolved'
 }
 summaries.Closing=()=>'<h2>Locked periods</h2><small>Each overlapping lock requires its own approved reopening.</small>'+Object.values(s.closed||{}).map(p=>row(p.frequency,p.from+' – '+p.to,btn('Reopen',()=>operation('Reopen period',{periodId:p.id})))).join('')
+const person=id=>s.records.Contributor?.[id]?.name||'Participant'
+labels.reserve='Retain in business (%)'
+labels.allocation='Approved allocation'
+choices.allocation=()=>Object.values(s.allocations||{}).filter(x=>x.remaining).map(x=>[x.id,person(x.contributor)+' · '+x.name+' · '+money(x.remaining)])
+function previewPlan(form){
+ const d=Object.fromEntries(new FormData(form))
+ try{
+  const plan=simulate(s,d.periodId==='preview'?{from:period.from||'0001-01-01',to:period.to}:s.closed?.[d.periodId],d.reserve)
+  $('#estimate').innerHTML='<b>Profit '+money(plan.profit)+'</b><br>Retain '+money(plan.kept)+' · Distribute '+money(plan.pool)+plan.shares.map(x=>row(x.name+' · '+x.bp/100+'%',money(x.amount))).join('')
+ }catch(e){$('#estimate').textContent=e.message}
+}
+function simulateDialog(){
+ dialog('Profit simulator',field('periodId','Period','preview',[['preview',(period.from||'Beginning')+' – '+period.to],...choices.periodId()])+inputs(['reserve'],{},'Simulation')+'<div id="estimate"></div>')
+ modal.querySelector('form').oninput=e=>previewPlan(e.currentTarget);previewPlan(modal.querySelector('form'))
+}
+let statementId=''
+summaries.Distributions=()=>{
+ const list=options(s,'Contributor')
+ if(!list.some(([id])=>id===statementId))statementId=list[0]?.[0]||''
+ return btn('Simulate profit sharing',simulateDialog,'primary')+
+ Object.values(s.plans||{}).map(p=>row(p.from+' – '+p.to,'Reserved '+money(p.kept)+' · Distribution pool '+money(p.pool))).join('')+
+ Object.values(s.allocations||{}).map(a=>row(person(a.contributor)+' · '+a.name,'Outstanding '+money(a.remaining))).join('')+
+ '<h2>Individual statement</h2>'+(statementId?rangeButton()+field('statement','Contributor',statementId,list)+statement('Statement – '+person(statementId),participant(s,statementId,period.from,period.to)):'<p>Configure contributors and profit percentages first.</p>')
+}
+document.addEventListener('change',e=>{if(e.target.name==='statement'){statementId=e.target.value;draw()}})
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

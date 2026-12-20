@@ -100,3 +100,36 @@ export function closeChecks(s,p){
  const entries=s.entries.filter(j=>within(j.date,p))
  return {waiting:waiting.length,unresolved:unresolved.length,entries:entries.length,last:entries.at(-1)?.id||''}
 }
+
+// Percentage inputs use basis points. Allocate residual cents by largest remainder.
+export function simulate(s,p,reserve){
+ if(!p||!/^\d+(\.\d{1,2})?$/.test(String(reserve))||+reserve>100)throw Error('Select a period and reserve from 0 to 100%')
+ const f=financials(s,p.from,p.to)
+ const profit=f.profit
+ const kept=Math.round(Math.max(0,profit)*Math.round(+reserve*100)/10000)
+ const pool=Math.max(0,profit)-kept
+ const shares=Object.values(s.records.Contributor||{}).map(c=>{
+  const bp=Math.round(+c.profit*100)
+  const raw=BigInt(bp)*BigInt(pool)
+  return {id:c.key,name:c.name,admin:c.admin||'',bp,amount:Number(raw/10000n),remainder:Number(raw%10000n)}
+ })
+ if(sum(shares.map(a=>a.bp))!==10000)throw Error('Contributor profit shares must total 100%')
+ shares.sort((a,b)=>b.remainder-a.remainder||(a.id<b.id?-1:1))
+ const extra=pool-sum(shares.map(a=>a.amount))
+ for(let i=0;i<extra;i++)shares[i].amount++
+ return {from:p.from,to:p.to,profit,kept,pool,reserve:String(reserve),shares}
+}
+export function participant(s,id,from,to){
+ const out=[['Date and reference','Capital','Allocated','Paid','Reinvested']]
+ const totals=[0,0,0,0]
+ const labels=['Contribution','Profit allocation','Distribution payment','Reinvest']
+ for(const o of (s.operations||[]).slice().sort((a,b)=>a.data.date.localeCompare(b.data.date))){
+  const d=o.data,col=labels.indexOf(o.kind)
+  if(d.date>to||col<0||d.contributor!==id)continue
+  const n=Math.round(+d.amount*100)
+  totals[col]+=n
+  if(d.date>=from)out.push([d.date+' · '+d.name,...totals.map((_,i)=>i===col?n:0)])
+ }
+ out.push(['Lifetime through '+to,...totals],['Unpaid',totals[1]-totals[2]-totals[3]],['Capital incl. reinvestment',totals[0]+totals[3]])
+ return out
+}

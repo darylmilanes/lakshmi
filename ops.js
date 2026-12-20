@@ -1,4 +1,4 @@
-import {reconcile,bounds,closeChecks} from './finance.js'
+import {financials,simulate,reconcile,bounds,closeChecks} from './finance.js'
 import {check,cents,valid,totals} from './engine.js'
 
 export const catalog={
@@ -229,6 +229,34 @@ function transact(s,e){
  }else if(k==='Reopen period'){
   check(Object.hasOwn(s.closed||{},d.periodId),'Select a locked period')
   s.closed={...s.closed};delete s.closed[d.periodId]
+ }else if(k==='Profit allocation'){
+  const p=s.closed?.[d.periodId]
+  check(p&&d.date>p.to,'Post after the closed period')
+  const plan=simulate(s,p,d.reserve)
+  check(plan.pool>0&&d.snapshot===JSON.stringify(plan),'Review current shares and available profit')
+  for(const other of Object.values(s.plans||{})){
+   if(other.to<p.from||p.to<other.from)continue
+   check(JSON.stringify(other)===d.snapshot,'Overlapping or changed allocation plan')
+  }
+  const part=plan.shares.find(x=>x.id===d.contributor)
+  check(part&&part.amount===amount&&amount>0&&part.admin===d.beneficiary,'Check participant and share')
+  check(!Object.values(s.allocations||{}).some(a=>a.contributor===d.contributor&&a.from===p.from),'Already allocated')
+  check(lookup(s,'Account',d.equity).type==='Equity'&&lookup(s,'Account',d.payable).type==='Liability','Check equity and payable accounts')
+  post(d.equity,d.payable,amount)
+  s.plans={...s.plans,[p.from]:plan}
+  s.allocations={...s.allocations,[e.id]:{...d,id:e.id,from:p.from,remaining:amount}}
+ }else if(k==='Distribution payment'||k==='Reinvest'){
+  const a=s.allocations?.[d.allocation]
+  check(a?.remaining>=amount&&a.date<=d.date&&d.contributor===a.contributor&&d.beneficiary===a.beneficiary,'Check date, beneficiary and remaining share')
+  if(k==='Reinvest'){
+   check(lookup(s,'Account',d.equity).type==='Equity')
+   post(a.payable,d.equity,amount)
+  }else{
+   const asset=fund(d.financial),f=financials(s,'',d.date)
+   check(f.funds.find(x=>x.key===asset)?.end>=amount&&f.cash>=amount,'Insufficient available funds')
+   post(a.payable,asset,amount)
+  }
+  s.allocations={...s.allocations,[a.id]:{...a,remaining:a.remaining-amount}}
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -343,3 +371,8 @@ forms['Adjust variance']=['review','offset']
 groups.Closing=['Close period','Reopen period']
 forms['Close period']=['frequency','reason']
 forms['Reopen period']=['periodId','reason']
+
+groups.Distributions=['Profit allocation','Distribution payment','Reinvest']
+forms['Profit allocation']=['periodId','reserve','contributor','equity','payable']
+forms['Distribution payment']=['allocation','financial','amount']
+forms.Reinvest=['allocation','equity','amount']

@@ -1,4 +1,4 @@
-# Lakshmi Books · v1.9
+# Lakshmi Books · v2.4
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
 
@@ -38,3 +38,14 @@ Use the Operations section in the sidebar or the home shortcuts. All operation r
 7. Enter platform withholding, deductions, payouts and refunds against that order or batch. Refunds consume the specified units. Only mark restock when the goods are saleable again. Review the difference under Settlement reconciliation. Partial payouts remain open. Excess payouts are blocked. Repay platform clears a credit after a later refund. This is manual entry, without any external marketplace or bank API.
 
 Operations use two decimal places. Drafts support journal entries and notes. Operational forms require online submission in shared mode. Historical entries and balances require independent review before live use.
+
+## Financial workflows in v2.0–v2.4
+
+- Home and Reports share a date range. Sales and profit use posted ledger activity in that range. Cash is the closing balance of linked financial accounts. Inventory uses approved stock movements at carrying value through the end date. A manual inventory journal does not change physical stock. Sales trends show the last twelve months with revenue activity.
+- Reports downloads UTF-8 CSV or image-based A4 PDF, generated on-device. Balance sheet and trial balance show closing balances. Cash flow groups movements of linked accounts. Review the opening / unclassified section for manual or ambiguous movements. Subsidiary ledgers show opening, change and closing amounts for operational items. Use Ledger for full journal detail.
+- Reconciliation uses the selected count or statement date. Enter the actual balance and mark only book items missing from the statement. An unmatched deposit adds to the statement balance and an unmatched withdrawal reduces it. Review the variance before submitting. Recount after correcting source data or request Adjust variance for a genuine difference. Use Physical count to adjust stock at carrying cost. Counts and adjustments have separate approvals.
+- Closing covers calendar months, quarters or years containing the chosen date. It checks pending dated requests, unresolved variances and journal changes. Closing locks posting dates without generating tax or retained earnings journals. Each overlapping lock requires a separate approved reopening. A lock does not certify that all accounts have been reconciled.
+- Set contributor profit shares totaling 100% and link each administrator beneficiary to the right participant before allocating. Simulate using the dashboard range or a closed period. Profit allocation uses a closed period, a later unlocked posting date, an equity account and a payable. Submit each participant separately. The first allocation freezes the reserve percentage and exact shares. Overlapping plans and duplicate allocations are blocked. Reopening and changing the underlying figures or participant details can prevent remaining allocations. Resolve changes before distributing.
+- Reserves are retained within equity, not transferred into a separate bank account. Payment reduces the payable and checks the linked cash balance. Reinvestment moves the payable back to equity. Individual statements show contributions, allocations, payments and reinvestments. Confirm legal entitlement, prior losses, reserves and distributable funds independently. The simulator uses positive period profit only.
+
+These controls are applied by the client event replay engine. Shared Firebase rules, trusted administration, access revocation, deployment and device testing described above remain necessary.
