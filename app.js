@@ -1,7 +1,7 @@
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check} from './engine.js'
-const version='1.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -42,7 +42,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
 navigator.serviceWorker?.register('./sw.js')
 const localKey='lakshmi.practice'
 async function send(kind,data){
- const event={actor:uid,kind,data}
+ const event={actor:uid,kind,data,at:Date.now()}
  apply(replay(events),event)
  if(practice){
  check((JSON.parse(localStorage.getItem(localKey)||'[]')).length===events.length,'Refresh to see recent changes')
@@ -88,7 +88,7 @@ function draw(){
  if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
  if(!Object.hasOwn(s.admins,uid)){main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
- main.innerHTML='<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
@@ -114,6 +114,40 @@ function configuration(){
 }
 menus.push('Configuration')
 views.Configuration=configuration
+menus.push('Approvals','Policies','Audit')
+tabs.splice(1,0,'Approvals')
+const requests=()=>Object.values(s.requests).reverse()
+function describe(d){
+ return Object.entries(d).filter(([k,v])=>v&&!['key','id','uid'].includes(k)).map(([k,v])=>'<p><small>'+h(k)+'</small>'+h(typeof v==='object'?JSON.stringify(v):['admin','absent','beneficiary'].includes(k)?s.admins[v]||'Inactive':v)+'</p>').join('')
+}
+function decision(r){
+ const vote=(decision,reason='')=>send('Vote',{id:r.id,decision,reason})
+ let controls=''
+ if(r.state==='Pending'){
+ if(uid===r.actor)controls=btn('Follow up',async()=>{await send('Reminder',{id:r.id});modal.close();draw()})
+ else if(!r.votes.includes(uid)&&r.eligible.includes(uid)){
+ controls=btn('Reject',()=>dialog('Reject request',field('reason','Reason'),d=>vote('Reject',d.reason),'Reject'),'danger')+btn('Approve',async()=>{await vote('Approve');modal.close();draw()},'primary')
+ }
+ }else if(uid===r.actor&&r.state!=='Approved'){
+ controls=btn('Revise and resubmit',()=>revise(r),'primary')
+ }
+ dialog(r.kind+' · '+r.state,describe(r.data)+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
+}
+function revise(r){
+ if(schemas[r.kind])return edit(r.kind,r.data)
+ if(r.kind==='Administrator')return admin(r.data.uid,r.data.name)
+ if(r.kind==='Exception')return exception(r.data)
+ policy(r.data)
+}
+views.Approvals=()=>requests().map(r=>row('#'+r.seq+' · '+r.kind+' · '+(r.data.name||r.data.target||r.data.reason||''),r.state+' · '+r.votes.length+'/'+r.required+' · '+(s.admins[r.actor]||'Former admin')+(r.followup?' · Follow-up '+new Date(r.followup).toLocaleString():''),btn('Review',()=>decision(r),'active'))).join('')||'<section>No requests yet.</section>'
+function policy(d={}){
+ dialog('Approval policy',field('target','Activity',d.target,[...Object.keys(schemas),'Journal'])+field('count','Required votes · 0 means all eligible',d.count||0,'number')+field('threshold','Minimum amount · below this requires all',d.threshold||0,'number','required min="0" step=".01"'),x=>send('Policy',x),'Submit')
+}
+function exception(d={}){
+ dialog('Temporary absence',field('absent','Unavailable administrator',d.absent,Object.entries(s.admins).filter(([a])=>a!==uid))+field('reason','Reason',d.reason)+field('until','Until (local time)','','datetime-local'),x=>send('Exception',{...x,until:new Date(x.until).toISOString()}),'Submit')
+}
+views.Policies=()=>'<section>All eligible administrators approve in any order unless a policy applies. Requesters and identified beneficiaries cannot vote.</section>'+btn('New policy',()=>policy(),'primary')+btn('Temporary absence',()=>exception())+Object.values(s.policies).map(p=>row(p.target,(+p.count||'All')+' votes from '+p.threshold,btn('Edit',()=>policy(p)))).join('')+Object.values(s.exceptions).map(x=>row(s.admins[x.absent],x.reason+' · '+x.until)).join('')
+views.Audit=()=>s.audit.slice().reverse().map(e=>row('#'+e.seq+' · '+(e.invalid?'Ignored invalid event':e.kind),new Date(e.at).toLocaleString()+' · '+(s.admins[e.actor]||'Former administrator'),btn('Details',()=>dialog('Event #'+e.seq,'<p>'+h(JSON.stringify(e))+'</p>')))).join('')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect(user=>{
