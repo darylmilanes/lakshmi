@@ -1,8 +1,8 @@
-import {catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
+import {groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -81,9 +81,10 @@ function admin(id='',name=''){
  dialog('Administrator',field('uid',practice?'Practice ID':'Firebase user UID',id,'text',id?'readonly':'required')+field('name','Full name',name)+field('status','Access','Active',id?['Active','Remove']:['Active']),d=>send('Administrator',d))
 }
 function home(){
+ const low=Object.values(s.stock||{}).filter(x=>x.quantity<=+product(s,x.sku).minimum).length
  const volume=s.entries.reduce((sum,j)=>sum+cents(j.amount),0)
  
- return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators<p>'+s.entries.length+' posted journals · Debits '+money(volume)+' · Credits '+money(volume)+'</p></section><div class="grid">'+[...modules,'Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
+ return (low?btn(low+' low stock alerts',()=>go('Inventory'),'warn'):'')+'<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators<p>'+s.entries.length+' posted journals · Debits '+money(volume)+' · Credits '+money(volume)+'</p></section><div class="grid">'+[...modules,'Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
 }
 const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
 function draw(){
@@ -138,9 +139,10 @@ function decision(r){
  }else if(uid===r.actor&&r.state!=='Approved'){
  controls=btn('Revise and resubmit',()=>revise(r),'primary')
  }
- dialog(r.kind+' · '+r.state,(r.kind==='Journal'?describe({...r.data,lines:null})+journalDetails(r.data):describe(r.data))+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
+ dialog(r.kind+' · '+r.state,(r.kind==='Journal'?describe({...r.data,lines:null})+journalDetails(r.data):details(r.data))+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
 }
 function revise(r){
+ if(Object.hasOwn(forms,r.kind))return operation(r.kind,r.data)
  if(Object.hasOwn(catalog,r.kind))return catalogForm(r.kind,r.data)
  if(r.kind==='CSV import')return importFile(r.data.table)
  if(r.kind==='Journal')return entry(r.data)
@@ -206,6 +208,7 @@ function ledger(){
 views.Ledger=ledger
 const modules=['Products']
 function pick(k){
+ if(Object.hasOwn(choices,k))return extraOptions(k)
  if(k==='sku')return rows(s,'Product').map(p=>[p.sku,p.sku+' · '+p.name+' '+p.variation])
  if(k==='supplier')return options(s,'Supplier')
  if(k==='channel')return options(s,'Sales channel')
@@ -217,8 +220,8 @@ function inputs(keys,d,table){
  const label=labels[k]||k[0].toUpperCase()+k.slice(1)
  const val=d[k]??({conversion:1,minimum:0})[k]??''
  if(choices&&!(k==='sku'&&table==='Product'))return field(k,label,val,[['',optional?'None':'Select'],...choices],optional?'':'required')
- const numeric=['price','minimum','conversion'].includes(k)
- return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(k==='price'?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
+ const numeric=['price','minimum','conversion','quantity','amount'].includes(k)
+ return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(['price','amount'].includes(k)?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
  }).join('')
 }
 function catalogForm(k,d={}){
@@ -245,6 +248,57 @@ views.Products=()=>Object.keys(catalog).map(k=>'<section><details '+(k==='Produc
 document.addEventListener('input',e=>{
  if(e.target.name==='filter')for(const el of e.target.parentNode.nextElementSibling.children)el.style.display=el.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none'
 })
+Object.assign(labels,{amount:'Total amount',inventory:'Inventory asset account',offset:'Offset account',destination:'Destination channel',measure:'Quantity expressed in'})
+const choices={inventory:'Asset',offset:'*',destination:'Sales channel',measure:['Base','Pack']}
+function extraOptions(k){
+ const list=choices[k]
+ if(Array.isArray(list))return list
+ if(typeof list==='function')return list()
+ if(list==='Sales channel')return options(s,list)
+ if(list)return accounts().filter(a=>list==='*'||a.type===list).map(a=>[a.key,accountName(a.key)])
+}
+function todayLocal(){return new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function operation(k,d={}){
+ const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
+ dialog(k,body+'<p id="estimate"></p>',async x=>{
+  if(k==='Physical count'){
+   const old=stock(s,x.sku,x.channel)
+   x.expected=String(old.quantity);x.valuation=String(old.value)
+  }
+  await send(k,x)
+ },'Submit')
+ const form=modal.querySelector('form')
+ function estimate(){
+  const x=Object.fromEntries(new FormData(form)),p=product(s,x.sku)
+  if(p&&x.channel){
+   const old=stock(s,x.sku,x.channel)
+   $('#estimate').textContent=old.quantity+' '+p.unit+' available · '+p.conversion+' per pack'+(k==='Physical count'?' · Variance '+(+x.quantity-old.quantity):'')
+  }
+ }
+ form.oninput=estimate;estimate()
+}
+function activity(group){
+ return (s.operations||[]).filter(o=>groups[group].includes(o.kind)).reverse().map(o=>row(o.data.name,o.kind+' · '+o.data.date,btn('Details',()=>dialog(o.kind,details(o.data)+describe({movements:o.movements}))))).join('')
+}
+function details(d){
+ const out={}
+ for(const [k,v] of Object.entries(d)){
+ const o=pick(k)?.find(item=>Array.isArray(item)&&item[0]===v)
+ out[labels[k]||k]=o?o[1]:v
+ }
+ return describe(out)
+}
+function inventory(){
+ return Object.values(s.stock||{}).map(x=>{
+ const p=product(s,x.sku),channel=s.records['Sales channel'][x.channel].name
+ return row(p.name+' · '+p.sku+' · '+channel,x.quantity+' '+p.unit+' · '+money(x.value)+' · Avg '+money(x.quantity?Math.round(x.value/x.quantity):0),x.quantity<=+p.minimum?'<small class="warn">Low stock</small>':'')
+ }).join('')||'<section>Receive stock to start tracking allocations.</section>'
+}
+const summaries={Inventory:inventory}
+for(const group of Object.keys(groups)){
+ modules.push(group)
+ views[group]=()=>'<section>'+groups[group].map(k=>btn(k,()=>operation(k),'active')).join(' ')+'</section>'+summaries[group]()+'<h2>Approved activity</h2>'+activity(group)
+}
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

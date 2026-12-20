@@ -79,3 +79,70 @@ export function parseCSV(s,k,input){
  operate({...s},{kind:'CSV import',data})
  return data
 }
+
+export const groups={Inventory:['Stock receipt','Transfer stock','Physical count']}
+const stockFields=['sku','channel','quantity','measure']
+Object.assign(forms,{
+ 'Stock receipt':[...stockFields,'amount','inventory','offset'],
+ 'Transfer stock':[...stockFields,'destination'],
+ 'Physical count':['sku','channel','quantity','offset']
+})
+const slot=(sku,channel)=>JSON.stringify([sku,channel])
+export const stock=(s,sku,channel)=>s.stock?.[slot(sku,channel)]||{sku,channel,quantity:0,value:0}
+const decimal=n=>(n/100).toFixed(2)
+function transact(s,e){
+ const {kind:k,data:d}=e
+ check(valid(d.name)&&/^\d{4}-\d\d-\d\d$/.test(d.date)&&new Date(d.date).toISOString().slice(0,10)===d.date,'Date and reference required')
+ check(!s.operations?.some(o=>o.kind===k&&o.data.name===d.name),'Reference already used for this activity')
+ for(const f of forms[k])check(valid(d[f]),'Missing '+f)
+ const amount=cents(d.amount)
+ if(forms[k].includes('amount'))check(amount>0,'Enter a positive amount')
+ const lines=[],movements=[]
+ function post(dr,cr,n){
+  if(!n)return
+  check(Number.isSafeInteger(n)&&n>0&&dr!==cr,'Check accounts and amount')
+  lines.push({account:dr,debit:decimal(n)},{account:cr,credit:decimal(n)})
+ }
+ function adjust(sku,channel,qty,value,account){
+  lookup(s,'Sales channel',channel)
+  const p=product(s,sku),old=stock(s,sku,channel)
+  check(p&&Number.isSafeInteger(qty)&&old.quantity+qty>=0,'Insufficient stock for '+sku)
+  check(!old.last||old.last<=d.date,'Stock dates must follow movement order')
+  const inventory=account||old.inventory
+  check(lookup(s,'Account',inventory).type==='Asset'&&(!old.inventory||inventory===old.inventory),'Use the same inventory asset account')
+  if(qty<0)value=qty===-old.quantity?-old.value:-Math.round(old.value*(-qty)/old.quantity)
+  const item={sku,channel,inventory,last:d.date,value:old.value+value,quantity:old.quantity+qty}
+  check(Number.isSafeInteger(item.quantity)&&Number.isSafeInteger(item.value)&&item.value>=0)
+  s.stock={...s.stock,[slot(sku,channel)]:item}
+  movements.push({sku,channel,qty,value})
+  return Math.abs(value)
+ }
+ function units(line){
+  const p=product(s,line.sku)
+  check(p&&['Base','Pack'].includes(line.measure),'Check SKU or unit')
+  return integer(line.quantity)*(line.measure==='Pack'?integer(p.conversion):1)
+ }
+ if(k==='Stock receipt'){
+  adjust(d.sku,d.channel,units(d),amount,d.inventory)
+  post(d.inventory,d.offset,amount)
+ }else if(k==='Transfer stock'){
+  check(d.destination!==d.channel,'Select another allocation')
+  const qty=units(d),cost=adjust(d.sku,d.channel,-qty)
+  adjust(d.sku,d.destination,qty,cost,stock(s,d.sku,d.channel).inventory)
+ }else if(k==='Physical count'){
+  const old=stock(s,d.sku,d.channel)
+  check(old.quantity===+d.expected&&old.value===+d.valuation,'Stock changed. Recount before submitting.')
+  const diff=integer(d.quantity,0)-old.quantity
+  if(diff){
+   check(old.quantity,'Receive initial stock with a cost first')
+   const value=adjust(d.sku,d.channel,diff,Math.round(old.value*diff/old.quantity))
+   if(diff<0)post(d.offset,old.inventory,value)
+   else post(old.inventory,d.offset,value)
+  }
+ }else throw Error('Unknown operation')
+ if(lines.length){
+  const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
+  j.amount=decimal(totals(s,j));s.entries.push(j)
+ }
+ s.operations=[...(s.operations||[]),{id:e.id,kind:k,data:d,movements,seq:e.seq}]
+}

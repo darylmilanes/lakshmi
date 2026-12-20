@@ -20,7 +20,7 @@ export function change(s,{kind,data:d}){
  s.records[kind]=list
  }
 }
-const types=[...kinds(),'Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
+const types=()=>[...kinds(),'Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
 function enact(s,e){
  if(kinds().includes(e.kind))return operate(s,e)
  const d=e.data
@@ -29,7 +29,7 @@ function enact(s,e){
  check(total===cents(d.amount),'Journal total mismatch')
  s.entries.push({...d,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')})
  }else if(e.kind==='Policy'){
- check(types.includes(d.target)&&!['Policy','Exception','Administrator'].includes(d.target))
+ check(types().includes(d.target)&&!['Policy','Exception','Administrator'].includes(d.target))
  check(/^\d+$/.test(d.count)&&+d.count<=Object.keys(s.admins).length-1&&Number.isFinite(+d.threshold)&&+d.threshold>=0)
  s.policies[d.target]=d
  }else if(e.kind==='Exception'){
@@ -39,7 +39,7 @@ function enact(s,e){
 }
 function validate(s,e){
  check(typeof e.data?.name==='string'||e.kind==='Policy'||e.kind==='Exception')
- check(types.includes(e.kind)&&e.data&&typeof e.data==='object')
+ check(types().includes(e.kind)&&e.data&&typeof e.data==='object')
  const copy={...s,entries:[...s.entries],records:{...s.records},admins:{...s.admins},policies:{...s.policies},exceptions:{...s.exceptions}}
  enact(copy,e)
 }
