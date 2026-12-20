@@ -1,4 +1,4 @@
-# Lakshmi Books · v3.2
+# Lakshmi Books · v3.3
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
 
@@ -72,3 +72,7 @@ A Google login does not grant book access. Check the user's Firebase UID in Auth
 The full-screen navigation overlay has its own brand header and grouped destinations. Tap unused space or press Escape to dismiss. Form controls retain keyboard operation. Button and field focus outlines are suppressed by request, which reduces visibility for keyboard-only navigation. Field text stays at 16px to avoid unwanted mobile zoom.
 
 Application choices, date and time selection, discard checks, confirmations, validation messages and notifications are rendered in the app. Calendar dots indicate journal activity. No holiday calendar is bundled. File selection, downloads, installation and Google authorization remain browser or operating-system surfaces. Test on a physical iPhone in both Safari and standalone mode before rollout, including keyboard resizing, landscape safe areas and scrolling to Sign out.
+
+## v3.3 account access
+
+Sign up creates a Firebase email account only. Team authorization is still required. Forgot password sends an email link. Authorized users can find Restore backup under Controls → Data. Recovery opens a separate read-only copy.

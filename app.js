@@ -14,7 +14,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
@@ -170,19 +170,35 @@ async function send(kind,data){
  toast(kind==='Vote'?'Decision recorded':kind==='Setup'?'Workspace created':'Activity recorded')
 }
 function load(list){events=list;s=replay(events);draw()}
+const googleLogo='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.08-1.92 3.27-4.74 3.27-8.09Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"/><path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"/></svg>'
+function accountDialog(register){
+ const email=$('#credentials').elements.email.value
+ const fields=field('email','Email',email,'email','required autocomplete="username" autocapitalize="none"')
+ const extra=register?
+  field('password','Password','','password','required autocomplete="new-password"')+
+  field('repeat','Confirm password','','password','required autocomplete="new-password"')+
+  '<small>Your administrator must grant access to the shared books.</small>':'<small>Enter your email to receive a password reset link.</small>'
+ dialog(register?'Sign up':'Forgot password',fields+extra,async d=>{
+  if(register)check(d.password===d.repeat,'Passwords do not match.')
+  try{
+   if(register)await cloud.signup(d.email,d.password)
+   else{await cloud.reset(d.email);toast('Check your inbox for a reset link.')}
+  }catch(err){throw Error(authMessage(err,location.hostname))}
+ },register?'Create account':'Send link')
+}
 function login(){
  recovery=false
  synced=false;uid=null;practice=false;events=[];s=null;page='Home';modal.close();$('header').innerHTML=$('nav').innerHTML=''
  const form=cloud?'<form id="credentials" novalidate>'+
   field('email','Email','','email','required autocomplete="username" autocapitalize="none"')+
   field('password','Password','','password','required autocomplete="current-password"')+
-  '<button class="primary">Sign in</button>'+
-  btn('Reset password',()=>authenticate('reset'))+
-  btn('Continue with Google',()=>authenticate('google'),'active google')+'</form>':
+  btn('Forgot password?',()=>accountDialog(false),'quiet forgot')+
+  '<div class="authActions"><button type="submit" class="primary">Sign in with email</button>'+
+  btn(googleLogo+'Continue with Google',()=>authenticate('google'),'google')+
+  btn('Sign up',()=>accountDialog(true),'active')+'</div></form>':
   '<small role="status">Connecting to Firebase…</small>'
- main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error" role="alert"></p>'+form+
-  btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+
-  btn('Restore backup',restoreDialog)+'<small>Practice data stays in this browser.</small></section>'
+ main.innerHTML='<section class="login"><div class="identity"><img src="icon-512.png" alt="" width="136" height="136"><h1>Lakshmi Books</h1><small>Accounting workspace</small><small class="version">v'+version+'</small></div><p class="error" role="alert"></p>'+form+
+  btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'quiet practice')+'</section>'
  const el=$('#credentials')
  if(cloud&&el)el.onsubmit=e=>{e.preventDefault();authenticate('login')}
 }
@@ -191,7 +207,6 @@ async function authenticate(method){
  if(!el||el.dataset.busy)return
  const {email,password}=el.elements
  if(method==='login'&&(!email.validity.valid||!password.value)){error('Enter your email and password.');return}
- if(method==='reset'&&!email.validity.valid){error('Enter a valid email address.');return}
  el.dataset.busy='1'
  const buttons=main.querySelectorAll('button')
  buttons.forEach(b=>b.disabled=true)
@@ -200,7 +215,6 @@ async function authenticate(method){
   // Preserve user activation on iOS. Do not await persistence, imports or network checks first.
   if(method==='google')await cloud.google()
   else if(method==='login')await cloud.login(email.value,password.value)
-  else{await cloud.reset(email.value);toast('Check your inbox')}
  }catch(err){if(el.isConnected)error(authMessage(err,location.hostname))}
  finally{delete el.dataset.busy;buttons.forEach(b=>b.disabled=false)}
 }
@@ -652,6 +666,7 @@ function backupDialog(){
 }
 let recovery=false
 function restoreDialog(){
+ check(uid&&!practice&&!recovery,'Sign in to restore a backup.')
  dialog('Restore separate copy','<p>Open an isolated, read-only copy for this session. This will not overwrite any books.</p><input type="file" aria-label="Backup" required>'+field('secret','Backup passphrase','','password'),async d=>{
   const f=modal.querySelector('input[type=file]').files[0]
   const b=await recover(await f.arrayBuffer(),d.secret)
@@ -667,7 +682,7 @@ function historyView(){
  }
  modal.querySelector('select').onchange=show;show()
 }
-views.Data=()=>'<section>'+btn('Export encrypted backup',backupDialog,'primary')+btn('Restore separate copy',restoreDialog)+btn('Configuration history',historyView)+'</section>'+btn('CSV import and export',()=>go('Products'))
+views.Data=()=>'<section>'+btn('Export encrypted backup',backupDialog,'primary')+(!practice&&!recovery&&uid?btn('Restore backup',restoreDialog):'')+btn('Configuration history',historyView)+'</section>'+btn('CSV import and export',()=>go('Products'))
 window.addEventListener('storage',e=>{
  if(practice&&e.key===localKey&&e.newValue){
   const list=JSON.parse(e.newValue)
@@ -705,7 +720,7 @@ if(config)connect((user,api)=>{
   if(err.code==='permission-denied'){
    error('Signed in, but this account has no access to the books. Ask an administrator to check the team list and Firestore rules. Your Firebase UID is '+user.uid)
   }else error(err)
-  main.querySelector('.login').insertAdjacentHTML('beforeend',btn('Sign out of Firebase',logout))
+  main.querySelector('.practice').insertAdjacentHTML('beforebegin',btn('Sign out of Firebase',logout,'quiet'))
  }})
  }).then(c=>cloud=c).catch(()=>{
  if(!practice&&!recovery){

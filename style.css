@@ -57,7 +57,7 @@ section,article,.record{margin:7px 0;padding:10px 12px;background:white;border:1
 meter{min-width:35px;accent-color:var(--green)}
 summary{padding:12px 4px}
 label.field{margin:6px 0 9px}
-.field>span{display:block;margin:0 8px 4px}
+.field>span:first-child{display:block;margin:0 8px 4px}
 input,textarea,.pick{width:100%;min-width:0;height:46px;background:#f1f5f3;color:var(--ink);padding:0 14px;font-size:16px;scroll-margin-block:60px 86px}
 input[type=file]{padding:9px;font-size:13px}
 input[type=checkbox]{width:20px;min-width:20px;height:20px;accent-color:var(--green);margin:0}
@@ -108,8 +108,6 @@ dialog.menu::backdrop{background:rgba(228,240,233,.46);-webkit-backdrop-filter:b
 .clock strong{display:block;font-size:18px}
 .clock button{font-size:16px}
 output:not(:empty){position:fixed;bottom:calc(78px + var(--bottom));left:50%;transform:translateX(-50%);background:#142f25;color:white;border-radius:22px;padding:12px 16px;width:max-content;max-width:90%;z-index:5}
-.login{max-width:400px;margin:8vh auto;padding:20px}
-.login .google{display:block;width:100%;margin:10px 0;border:1px solid #b9ccc0}
 .sheet{overflow:auto;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:12px}
 td{padding:8px 5px;text-align:right;white-space:nowrap}
@@ -123,9 +121,25 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px monospace}
 }
 @media(min-width:760px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}main{padding-inline:24px}td{padding:10px}}
 @media(max-width:360px){header,main,nav{padding-inline:8px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.menuBody{padding-left:10px;width:86%}dialog.picker{padding-inline:6px}}
-.password{position:relative}
+.password{position:relative;display:block;width:100%;margin:0}
 .password input{padding-right:48px}
 .eye{position:absolute;right:2px;top:1px}
 @media(max-width:540px){dialog:not(.menu){bottom:var(--lift,0px)}}
 input[type=number]{appearance:textfield;-moz-appearance:textfield}
 input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none}
+.login{width:100%;max-width:390px;margin:clamp(0px,5dvh,56px) auto 0;padding:16px 20px 8px}
+.identity{text-align:center;margin-bottom:12px}
+.identity img{display:block;width:clamp(108px,17dvh,144px);height:auto;margin:0 auto 5px;border-radius:24%}
+.identity h1{margin:0 0 3px;font-size:21px}
+.identity .version{margin-top:2px}
+.login .field{width:100%;margin:0 0 9px}
+.login .field:last-of-type{margin-bottom:0}
+.login input{display:block;width:100%;height:46px}
+.login .quiet{display:block;margin:0 auto;color:var(--muted);font-size:12px;font-weight:500}
+.login .forgot{margin:0 0 0 auto;padding:0 6px}
+.login .practice{margin-top:6px}
+.authActions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.authActions button{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:46px;font-size:14px}
+.authActions .google{background:white;color:#1f1f1f;border:1px solid #747775;font-weight:500}
+.google svg{width:20px;height:20px;margin:0}
+@media(max-height:740px){.login{margin-top:0;padding-top:10px}.identity{margin-bottom:8px}.identity img{width:100px}}

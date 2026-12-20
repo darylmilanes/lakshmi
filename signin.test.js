@@ -30,3 +30,10 @@ test('Google failure guidance includes the actual deployed host',()=>{
  assert.match(authMessage({code:'auth/operation-not-allowed'}),/provider/)
  assert.match(authMessage({code:'auth/popup-closed-by-user'}),/try again/)
 })
+test('sign-up creates an email login only',()=>{
+ const auth={}
+ const api=signInMethods({GoogleAuthProvider:class{setCustomParameters(){}},
+ createUserWithEmailAndPassword:(...args)=>args},auth)
+ assert.deepEqual(api.signup(' a@example.org ',' example '),[auth,'a@example.org',' example '])
+ assert.match(authMessage({code:'auth/email-already-in-use'}),/Forgot password/)
+})

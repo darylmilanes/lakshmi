@@ -2,6 +2,7 @@ export function signInMethods(sdk,auth){
  const provider=new sdk.GoogleAuthProvider()
  provider.setCustomParameters({prompt:'select_account'})
  return {
+  signup:(email,password)=>sdk.createUserWithEmailAndPassword(auth,email.trim(),password),
   login:(email,password)=>sdk.signInWithEmailAndPassword(auth,email.trim(),password),
   google:()=>sdk.signInWithPopup(auth,provider),
   reset:email=>sdk.sendPasswordResetEmail(auth,email.trim()),
@@ -10,6 +11,9 @@ export function signInMethods(sdk,auth){
 }
 export function authMessage(err,host){
  switch(err.code){
+ case 'auth/email-already-in-use':return 'This email already has an account. Sign in or use Forgot password.'
+ case 'auth/weak-password':case 'auth/password-does-not-meet-requirements':return 'Choose a stronger password that meets the account policy.'
+ case 'auth/invalid-email':return 'Enter a valid email address.'
  case 'auth/unauthorized-domain':return 'Add '+host+' in Firebase Authentication → Settings → Authorized domains. Then retry here.'
  case 'auth/popup-blocked':return 'Allow pop-ups for '+host+' in Safari or Chrome, or use email and password.'
  case 'auth/cancelled-popup-request':
