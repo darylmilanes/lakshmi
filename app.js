@@ -1,3 +1,4 @@
+import {measures} from './planning.js'
 import {simulate,participant} from './finance.js'
 import {bounds,closeChecks} from './finance.js'
 import {cashLines,reconcile} from './finance.js'
@@ -8,7 +9,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -221,6 +222,7 @@ function pick(k){
 const labels={price:'Selling price',variation:'Variation',conversion:'Base units per pack',minimum:'Low stock at',unit:'Base unit',pack:'Purchase unit',sku:'SKU'}
 function inputs(keys,d,table){
  return keys.map(k=>{
+ if(k==='amount'&&table==='Minimum gross margin')return field(k,'Gross margin (%)',d.amount,'number','required min="0.01" max="100" step=".01"')
  if(k==='reserve')return field(k,labels.reserve,d.reserve??0,'number','required min="0" max="100" step=".01"')
  const choices=pick(k), optional=['contact','notes','barcode','variation','brand','pack'].includes(k)||table==='Product'&&k==='supplier'
  if(k==='due')return field(k,'Due date',d.due,'date')
@@ -447,6 +449,14 @@ summaries.Distributions=()=>{
  '<h2>Individual statement</h2>'+(statementId?rangeButton()+field('statement','Contributor',statementId,list)+statement('Statement – '+person(statementId),participant(s,statementId,period.from,period.to)):'<p>Configure contributors and profit percentages first.</p>')
 }
 document.addEventListener('change',e=>{if(e.target.name==='statement'){statementId=e.target.value;draw()}})
+function planCards(){
+ const list=measures(s,period.to)
+ return rangeButton()+'<p>Period to date through '+h(period.to)+'</p>'+list.map(({d,p,target,actual,gap,margin})=>{
+  const fmt=n=>n==null?'No revenue':margin?(n/100).toFixed(2)+'%':money(n)
+  return row(d.metric+' · '+(d.expense?accountName(d.expense):d.name),p.from+' – '+p.to+' · Actual '+fmt(actual)+' / '+fmt(target),gap==null?'':'<small class="'+(gap<0?'warn':'')+'">'+(gap<0?'Gap ':'Ahead ')+fmt(Math.abs(gap))+'</small>')
+ }).join('')+'<small>Approved revisions with the same period, metric and expense account replace the earlier target. Limits are advisory.</small>'
+}
+summaries.Planning=planCards
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

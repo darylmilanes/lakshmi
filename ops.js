@@ -1,3 +1,4 @@
+import {planKey} from './planning.js'
 import {financials,simulate,reconcile,bounds,closeChecks} from './finance.js'
 import {check,cents,valid,totals} from './engine.js'
 
@@ -257,6 +258,11 @@ function transact(s,e){
    post(a.payable,asset,amount)
   }
   s.allocations={...s.allocations,[a.id]:{...a,remaining:a.remaining-amount}}
+ }else if(groups.Planning.includes(k)){
+  if(k==='Expense budget')check(lookup(s,'Account',d.expense).type==='Expense')
+  if(k==='Minimum gross margin')check(amount<=10000,'Enter a percentage up to 100')
+  const target={...d,metric:k}
+  s.targets={...s.targets,[planKey(target)]:target}
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -376,3 +382,6 @@ groups.Distributions=['Profit allocation','Distribution payment','Reinvest']
 forms['Profit allocation']=['periodId','reserve','contributor','equity','payable']
 forms['Distribution payment']=['allocation','financial','amount']
 forms.Reinvest=['allocation','equity','amount']
+
+groups.Planning=['Expense budget','Sales target','Minimum gross margin','Cash reserve']
+for(const k of groups.Planning)forms[k]=['frequency',...(k==='Expense budget'?['expense']:[]),'amount']
