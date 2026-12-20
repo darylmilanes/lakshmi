@@ -9,10 +9,10 @@ import {report,reports} from './finance.js'
 import {pdf,csv} from './export.js'
 import {financials} from './finance.js'
 import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
-import config from './config.js'
+import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.9', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.0', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -58,6 +58,7 @@ navigator.serviceWorker?.register('./sw.js')
 const localKey='lakshmi.practice'
 async function send(kind,data){
  check(!recovery,'Read-only recovery copy')
+ check(!s.audit.some(e=>e.invalid),'Invalid event history. Review Audit before posting.')
  const event={actor:uid,kind,data,at:Date.now(),seq:events.length+1,id:crypto.randomUUID()}
  check(!sending,'Submission in progress')
  apply(structuredClone(s),event)
@@ -81,7 +82,7 @@ function login(){
  main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error"></p>'+(config?'<form>'+field('email','Email','','email')+field('password','Password','','password')+'<button class="primary">Sign in</button>'+btn('Reset password',async()=>{await cloud.reset($('[name=email]').value);toast('Check your inbox')})+'</form>':'<p>Shared workspace awaits Firebase setup.</p>')+btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+btn('Restore backup',restoreDialog)+'<small>Practice data stays in this browser.</small></section>'
  if($('form'))$('form').onsubmit=async e=>{e.preventDefault();try{await cloud.login(e.target.email.value,e.target.password.value)}catch(err){error(err)}}
 }
-async function logout(){stop?.();if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
+async function logout(){stop?.();if(recovery){location.reload();return}if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
 const dbp=new Promise((resolve,reject)=>{const r=indexedDB.open('lakshmi.notes',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
 async function draftStore(value){
  const db=await dbp,key=(practice?'local':config.projectId)+':'+uid
@@ -112,13 +113,13 @@ function draw(){
  if(!uid||!s)return
  if(s.name&&!Object.hasOwn(s.admins,uid))modal.close()
  if(!modal.open)actions=[]
- $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':synced?'Shared':'Syncing')+'</small>'
+ $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':synced?(postingURL?'Shared':'Pilot'):'Syncing')+'</small>'
  $('nav').innerHTML=''
  if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
  if(!Object.hasOwn(s.admins,uid)){$('header').innerHTML='';main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
  $('nav').querySelector?.('.active')?.setAttribute?.('aria-current','page')
- const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(s.audit.some(e=>e.invalid)?'<p class="warn">History contains invalid events. Review Audit before posting.</p>':'')+(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},

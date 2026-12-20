@@ -1,4 +1,4 @@
-import config from './config.js'
+import config,{postingURL} from './config.js'
 export async function connect(ready){
  const sdk=name=>import('https://www.gstatic.com/firebasejs/10.14.1/firebase-'+name+'.js')
  const [base,a,f]=await Promise.all(['app','auth','firestore'].map(sdk))
@@ -25,13 +25,25 @@ export async function connect(ready){
    }catch(err){fail(err)}
   },fail)
  },
- append:(event,n)=>f.runTransaction(db,async t=>{
+ append:async(event,n)=>{
+ if(postingURL){
+  const url=new URL(postingURL)
+  if(url.protocol!=='https:'||url.pathname!=='/post')throw Error('Check the HTTPS posting endpoint')
+  const token=await auth.currentUser.getIdToken()
+  const res=await fetch(url,{method:'POST',redirect:'error',credentials:'omit',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+   body:JSON.stringify({kind:event.kind,data:event.data,expected:n})})
+  if(res.status!==204)throw Error('Posting refused. Check access and refresh the books.')
+  return
+ }
+ return f.runTransaction(db,async t=>{
  const h=await t.get(head)
  if((h.data()?.seq||0)!==n)throw Error('Records changed. Review and retry.')
  const ref=f.doc(events),seq=n+1
  t.set(ref,{...event,seq,at:f.serverTimestamp()})
  t.set(head,{seq,last:ref.id})
  })
+ }
  }
  a.onAuthStateChanged(auth,user=>ready(user,api))
  return api
