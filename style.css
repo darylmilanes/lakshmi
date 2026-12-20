@@ -184,3 +184,19 @@ nav button{font-size:clamp(9px,2.65vw,10.5px)}
  .actions>button{padding-inline:8px}
 }
 .chartGroup details details{border-top:1px solid var(--line,#e5ebe8);padding:4px 0 4px 8px}
+
+.choice{margin:6px 0 9px;font-size:11.5px;color:var(--muted);min-width:0}
+.dropdown{background:white;border:1px solid var(--line);border-radius:18px;padding:6px;margin-top:6px}
+.dropdown .optionList{max-height:min(32dvh,260px);overflow:auto;overscroll-behavior:contain;margin:0}
+.dropdown .optionList>*{flex:none}
+.dropdown input{margin-bottom:6px}
+.pick[aria-expanded=true] svg{transform:rotate(180deg)}
+@media(max-width:540px){
+ dialog:not(.menu){width:100%;max-width:none;inset-inline:0;padding-inline:max(12px,var(--left)) max(12px,var(--right))}
+}
+
+dialog.updating:not(.menu){position:fixed;inset:0;margin:auto;width:fit-content;max-width:92%;border-radius:26px;padding:24px 30px;text-align:center;font-weight:600;background:white}
+.spinner{position:relative;width:66px;height:66px;display:grid;place-items:center;margin:0 auto 14px}
+.spinner::after{content:"";position:absolute;inset:0;border:3px solid var(--tint);border-top-color:var(--green);border-right-color:#ee850a;border-radius:50%;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner::after{animation:none}}

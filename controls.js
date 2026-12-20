@@ -48,6 +48,7 @@ export function ask(message,accept='Continue'){
 }
 export function refreshPicker(input){
  const button=input.nextElementSibling
+ if(input.tagName==='SELECT'&&button?.classList.contains('productSearch')){button.value=input.value?input.selectedOptions[0].textContent:'';return}
  if(!button?.classList.contains('pick'))return
  const caption=input.tagName==='SELECT'?input.selectedOptions[0]?.textContent||'Select':displayDate(input.value)
  button.firstElementChild.textContent=caption
@@ -60,25 +61,92 @@ function commit(input,value,d){
  d.close()
  for(const type of ['input','change'])input.dispatchEvent(new Event(type,{bubbles:true}))
 }
-function options(input,d){
- const list=node('div','','optionList')
+let current
+export function matchingOptions(items,query,product){
+ const words=query.toLowerCase().trim().split(/\s+/)
+ return items.filter(o=>(!product||o.value!=='')&&words.every(w=>o.textContent.toLowerCase().includes(w)))
+}
+export function closeDropdown(){
+ if(!current)return
+ const {button,panel}=current
+ current=null
+ button.setAttribute('aria-expanded','false')
+ panel.remove()
+}
+export function bindDropdowns(doc){
+ const outside=e=>{
+  if(current&&!current.button.contains(e.target)&&!current.panel.contains(e.target))closeDropdown()
+ }
+ doc.addEventListener('pointerdown',outside,true)
+ doc.addEventListener('focusin',e=>{
+  outside(e)
+  if(e.target.matches('.productSearch')){
+   choose(e.target)
+   e.target.select()
+  }
+ })
+ doc.addEventListener('input',e=>{
+  if(!e.target.matches('.productSearch'))return
+  const button=e.target,input=button.previousElementSibling
+  input.value=''
+  button.removeAttribute('aria-invalid')
+  choose(button)
+  current?.render(button.value)
+ },true)
+ doc.addEventListener('close',e=>{
+  if(current&&e.target.contains(current.button))closeDropdown()
+ },true)
+ doc.addEventListener('keydown',e=>{
+  if(!current)return
+  const {button,panel}=current
+  const list=[...panel.querySelectorAll('button:enabled')]
+  const i=list.indexOf(e.target)
+  if(e.key==='Escape'){
+   e.preventDefault();button.focus();closeDropdown()
+  }else if(['ArrowDown','ArrowUp'].includes(e.key)){
+   e.preventDefault()
+   if(i===0&&e.key==='ArrowUp')(panel.querySelector('input')||button).focus()
+   else list[i<0?0:i+(e.key==='ArrowDown'?1:-1)]?.focus()
+  }else if(e.key==='Enter'&&e.target.matches('input')){
+   e.preventDefault();list[0]?.click()
+  }
+ })
+}
+function dropdown(input,button){
+ const product=button.matches('.productSearch')
+ if(current?.button===button){
+  if(!product)closeDropdown()
+  return
+ }
+ closeDropdown()
+ const panel=node('div','','dropdown'),list=node('div','','optionList')
  const items=Array.from(input.options)
  function render(term=''){
   list.replaceChildren()
-  for(const o of items){
-   if(!o.textContent.toLowerCase().includes(term.toLowerCase()))continue
-   const b=action(o.textContent,()=>commit(input,o.value,d),'option')
+  for(const o of matchingOptions(items,term,product)){
+   const b=action(o.textContent,()=>{
+    button.focus({preventScroll:true})
+    commit(input,o.value,{close:closeDropdown})
+   },'option')
    b.setAttribute('aria-pressed',String(o.selected));b.disabled=o.disabled
    list.append(b)
   }
-  if(!list.childElementCount)list.append(node('p','No matching options'))
+  if(!list.childElementCount)list.append(node('p',product?'No matching products':'No matching options'))
+  list.scrollTop=0
  }
- if(items.length>7){
+ if(!product&&items.length>7){
   const filter=node('input')
   filter.type='search';filter.placeholder='Search options';filter.setAttribute('aria-label','Search options')
-  filter.oninput=()=>render(filter.value.trim());d.append(filter)
+  filter.oninput=e=>{e.stopPropagation();render(filter.value)}
+  filter.onchange=e=>e.stopPropagation()
+  panel.append(filter)
  }
- render();d.append(list)
+ current={button,panel,render}
+ button.setAttribute('aria-expanded','true')
+ render(product&&!input.value?button.value:'')
+ panel.append(list);button.after(panel)
+ button.scrollIntoView({block:'nearest'})
+ if(list.getBoundingClientRect().top>window.innerHeight*.65)button.scrollIntoView({block:'center'})
 }
 function calendar(input,d,marked){
  const timed=input.type==='datetime-local'
@@ -128,16 +196,16 @@ function calendar(input,d,marked){
 export function choose(button,marked=new Set()){
  const input=button.previousElementSibling
  if(input.readOnly||input.disabled)return
+ if(input.tagName==='SELECT')return dropdown(input,button)
  const d=overlay(button.dataset.label)
- if(input.tagName==='SELECT')options(input,d)
- else calendar(input,d,marked)
+ calendar(input,d,marked)
  d.showModal()
 }
 export function validateForm(form){
  for(const input of form.elements){
   if(!input.willValidate||input.validity.valid)continue
   const target=input.hidden?input.nextElementSibling:input
-  const label=input.closest('label')?.firstChild?.textContent?.trim()||input.name||'Field'
+  const label=input.closest('.field')?.firstChild?.textContent?.trim()||input.name||'Field'
   const v=input.validity
   const message=v.valueMissing?'is required':v.rangeUnderflow?'must be at least '+input.min:v.rangeOverflow?'must be at most '+input.max:'needs a valid value'
   target.setAttribute('aria-invalid','true')

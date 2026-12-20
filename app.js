@@ -1,6 +1,6 @@
 import {navigation,pageLabel} from './navigation.js'
 import {readSandbox,sampleKey,previousKey,originalKey} from './sandbox.js'
-import {dayKey,displayDate,choose,ask,refreshPicker,validateForm} from './controls.js'
+import {dayKey,displayDate,bindDropdowns,choose,ask,refreshPicker,validateForm} from './controls.js'
 import {authMessage} from './signin.js'
 import {archive,recover} from './backup.js'
 import {alerts,upcoming} from './planning.js'
@@ -16,7 +16,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={
@@ -36,6 +36,7 @@ function btn(label,fn,cls='',title=''){
  return '<button type="button" class="'+cls+'" data-i="'+id+'" '+(title?'aria-label="'+title+'"':'')+'>'+label+'</button>'
 }
 function error(e){const el=(modal.open?modal.querySelector('.error'):$('.error'))||$('output');el.textContent=e.message||e;if(modal.open)el.scrollIntoView?.({block:'nearest'})}
+bindDropdowns(document)
 document.onclick=async e=>{
  if(modal.open&&modal.classList.contains('menu')&&modal.contains(e.target)&&!e.target.closest('button,summary,input')){
   e.preventDefault();modal.close();return
@@ -54,6 +55,7 @@ document.onclick=async e=>{
   eye.setAttribute('aria-label',show?'Hide password':'Show password')
   return
  }
+ if(e.target.matches('.productSearch')){choose(e.target);return}
  const trigger=e.target.closest('.pick')
  if(trigger){e.preventDefault();choose(trigger,new Set(s?.entries.map(j=>j.date)));return}
  const b=e.target.closest('[data-i]');if(!b)return
@@ -66,12 +68,19 @@ function field(k,label,value='',type='text',extra='required'){
  let caption='Select'
  const list=array?type.map((item,i)=>{
   const [v,l]=Array.isArray(item)?item:[item,item]
+  if(!v&&(k==='sku'||k==='item'))return '<option hidden value=""></option>'
   if(!i||value===v)caption=l
   return '<option value="'+h(v)+'" '+(value===v?'selected':'')+'>'+h(l)+'</option>'
  }).join(''):''
  const control=array?'<select hidden'+attr+'>'+list+'</select>':'<input '+(custom?'hidden ':'')+'type="'+type+'" value="'+h(value)+'"'+attr+'>'
  if(custom&&!array)caption=displayDate(value)
  if(type==='password')return '<label class="field"><span>'+h(label)+'</span><span class="password">'+control+'<button type="button" class="eye iconButton" aria-label="Show password">'+icon('Eye')+'</button></span></label>'
+ if(array){
+  const product=k==='item'||k==='sku'
+  const opener=product?'<input type="search" class="productSearch" autocomplete="off" placeholder="Search by SKU or product" aria-label="'+h(label)+'" aria-expanded="false" value="'+h(value?caption:'')+'">':
+   '<button type="button" class="pick" data-label="'+h(label)+'" aria-expanded="false" aria-label="'+h(label+', '+caption)+'"><span>'+h(caption)+'</span>'+icon('Down')+'</button>'
+  return '<div class="field choice"><span>'+h(label)+(extra.includes('required')?'':' · optional')+'</span>'+control+opener+'</div>'
+ }
  const trigger=custom?'<button type="button" class="pick" data-label="'+h(label)+'" aria-haspopup="dialog" aria-label="'+h(label+', '+caption)+'"><span>'+h(caption)+'</span>'+icon(array?'Down':'Calendar')+'</button>':''
  return '<label class="field"><span>'+h(label)+(extra.includes('required')||extra.includes('readonly')?'':' · optional')+'</span>'+control+trigger+'</label>'
 }
@@ -116,19 +125,51 @@ const row=(title,detail='',action='')=>{
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0);main.focus?.({preventScroll:true})}
 async function refreshApp(){
- check(navigator.onLine,'Connect to refresh')
- const registration=await navigator.serviceWorker?.getRegistration()
- if(registration){
-  await registration.update()
-  const worker=registration.installing||registration.waiting
-  if(worker)await new Promise(resolve=>{
-   const timeout=setTimeout(resolve,6000)
-   const done=()=>{clearTimeout(timeout);resolve()}
-   navigator.serviceWorker.addEventListener('controllerchange',done,{once:true})
-   worker.addEventListener('statechange',()=>{if(['activated','redundant'].includes(worker.state))done()})
+ if(!navigator.onLine){modal.close();toast('Connect to refresh');return}
+ const loading=document.createElement('dialog')
+ loading.className='updating'
+ loading.innerHTML='<div role="status"><div class="spinner"><img src="icon-192.png" width="56" alt=""></div>Loading updates…</div>'
+ loading.oncancel=e=>e.preventDefault()
+ document.body.append(loading);loading.showModal()
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),30000)
+ async function update(){
+  if(!navigator.serviceWorker){
+   const url=new URL(location.href)
+   url.searchParams.set('refresh',Date.now())
+   return url
+  }
+  const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+  await reg.update()
+  const worker=reg.installing||reg.waiting||reg.active
+  await new Promise((resolve,reject)=>{
+   function changed(){
+    if(worker.state==='activated')resolve()
+    else if(worker.state==='redundant')reject()
+    else return
+    worker.removeEventListener('statechange',changed)
+   }
+   worker.addEventListener('statechange',changed)
+   changed()
+  })
+  await new Promise((resolve,reject)=>{
+   const {port1,port2}=new MessageChannel()
+   port1.onmessage=e=>{port1.close();e.data===true?resolve():reject()}
+   controller.signal.addEventListener('abort',()=>port1.close(),{once:true})
+   worker.postMessage('refresh-shell',[port2])
   })
  }
- location.reload()
+ try{
+  const [url]=await Promise.all([
+   Promise.race([update(),new Promise((_,reject)=>controller.signal.onabort=()=>reject())]),
+   new Promise(resolve=>setTimeout(resolve,700))
+  ])
+  if(url)location.replace(url)
+  else location.reload()
+ }catch{
+  loading.close();loading.remove();modal.close()
+  toast('Unable to refresh. Please try again.')
+ }finally{clearTimeout(timer)}
 }
 function menu(){
  modal.className='menu'
@@ -168,7 +209,7 @@ function menu(){
  modal.scrollTop=0
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
-navigator.serviceWorker?.register('./sw.js')
+navigator.serviceWorker?.register('./sw.js',{updateViaCache:'none'})
 let localKey=originalKey
 function openSandbox(key=sampleKey){
  const empty=key===originalKey&&[null,undefined,'','[]'].includes(localStorage.getItem(key))
@@ -370,7 +411,7 @@ function entry(d={}){
  }
  function read(){
  const form=modal.querySelector('form')
- return {name:form.elements.namedItem('name').value,date:form.date.value,beneficiary:form.beneficiary.value,lines:[...form.querySelectorAll('.line')].map(l=>Object.fromEntries([...l.querySelectorAll('input,select')].map(x=>[x.name,x.value])))}
+ return {name:form.elements.namedItem('name').value,date:form.date.value,beneficiary:form.beneficiary.value,lines:[...form.querySelectorAll('.line')].map(l=>Object.fromEntries([...l.querySelectorAll('input[name],select')].map(x=>[x.name,x.value])))}
  }
  function update(){
  const x=read(),sum=k=>x.lines.reduce((a,l)=>a+Math.round(Number(l[k])*100),0)
@@ -553,7 +594,7 @@ function saleLine(l={}){
  return '<section class="saleLine">'+field('item','Product',l.sku,[['','Select'],...pick('sku')])+field('qty','Base units',l.quantity||1,'number','required min="1" step="1"')+'<small></small>'+btn('Remove line',()=>{},'danger cut')+'</section>'
 }
 function readItems(){
- return [...modal.querySelectorAll('.saleLine')].map(el=>({sku:el.querySelector('select').value,quantity:el.querySelector('input').value}))
+ return [...modal.querySelectorAll('.saleLine')].map(el=>({sku:el.querySelector('select').value,quantity:el.querySelector('[name=qty]').value}))
 }
 Object.assign(choices,{
  receivable:'Asset',tax:'Asset',restock:['Yes','No'],

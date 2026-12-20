@@ -34,3 +34,35 @@ test('menu has a separate layout and app-owned confirmations',()=>{
  assert.doesNotMatch(css,/:focus/)
  assert.match(css,/dialog.menu\{[^}]*border-radius:0/)
 })
+
+test('product search filters the Sandbox by code and words without a placeholder row',async()=>{
+ const {matchingOptions}=await import('./controls.js')
+ const {sampleHistory}=await import('./sandbox.js')
+ const {replay}=await import('./engine.js')
+ const products=Object.values(replay(sampleHistory()).records.Product)
+ const options=[{value:'',textContent:'Select'},...products.map(p=>({value:p.sku,textContent:p.sku+' · '+p.name+' '+p.variation}))]
+ assert.equal(matchingOptions(options,'',true).length,102)
+ assert.deepEqual(matchingOptions(options,'pen p01',true).map(o=>o.value),['P01'])
+ assert.equal(matchingOptions(options,'unknownxyz',true).length,0)
+ assert.equal(matchingOptions(options,'',false).length,103)
+})
+test('refresh reloads the complete shell, returns failure on network error and keeps unrelated caches',async()=>{
+ const {runInNewContext}=await import('node:vm')
+ const handlers={},replies=[]
+ let fail=false,pending
+ const cache={async addAll(files){
+  assert(files.some(file=>file.path==='app.js'))
+  assert(files.some(file=>file.path==='style.css'))
+  assert(files.every(file=>file.cache==='reload'))
+  if(fail)throw Error('offline')
+ }}
+ runInNewContext(readFileSync('sw.js','utf8'),{
+  self:{addEventListener:(name,handler)=>handlers[name]=handler},
+  caches:{open:async()=>cache},Request:class{constructor(path,{cache}){Object.assign(this,{path,cache})}}
+ })
+ for(fail of [false,true]){
+  handlers.message({data:'refresh-shell',ports:[{postMessage:x=>replies.push(x)}],waitUntil:p=>pending=p})
+  await pending
+ }
+ assert.deepEqual(replies,[true,false])
+})
