@@ -71,3 +71,17 @@ export function report(s,title,from,to){
  }
  return [['Item','Opening','Change','Ending'],...[...sub].map(([label,[a,b]])=>[label,a,b,a+b])]
 }
+
+export function cashLines(s,financial,date){
+ const asset=s.funds?.[financial]
+ return s.entries.filter(j=>j.date<=date).map(j=>({id:j.id,date:j.date,name:j.name,
+  value:sum(j.lines.filter(l=>l.account===asset).map(delta))})).filter(l=>l.value)
+}
+export function reconcile(s,d){
+ const lines=cashLines(s,d.financial,d.date)
+ const book=sum(lines.map(l=>l.value))
+ const pending=lines.filter(l=>d.pending.includes(l.id))
+ const transit=sum(pending.map(l=>l.value))
+ const actual=Math.round(Number(d.actual)*100)
+ return {actual,book,transit,variance:actual+transit-book,valid:pending.length===d.pending.length}
+}

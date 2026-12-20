@@ -1,3 +1,4 @@
+import {reconcile} from './finance.js'
 import {check,cents,valid,totals} from './engine.js'
 
 export const catalog={
@@ -202,6 +203,23 @@ function transact(s,e){
   else post(fund(d.financial),d.revenue,amount)
  }else if(groups.Marketplace.includes(k)){
   settle(s,k,d,amount,post,adjust,fund)
+ }else if(k==='Weekly cash count'||k==='Bank reconciliation'){
+  fund(d.financial)
+  check(Array.isArray(d.pending)&&(k==='Bank reconciliation'||!d.pending.length))
+  const r=reconcile(s,d)
+  check(cents(d.actual)===r.actual&&r.valid&&r.book===d.book&&r.variance===d.variance&&r.transit===d.transit,'Ledger changed. Reconcile again.')
+  check(cents(d.amount)===Math.abs(r.variance),'Review variance')
+  const previous=s.reviews?.[d.financial]
+  check(!previous||d.date>=previous.date,'Use the latest reconciliation date')
+  s.reviews={...s.reviews,[d.financial]:{...d,id:e.id,remaining:r.variance}}
+ }else if(k==='Adjust variance'){
+  const review=Object.values(s.reviews||{}).find(r=>r.id===d.review)
+  check(review?.remaining&&review.date===d.date&&amount===Math.abs(review.remaining),'Use the count date and current variance')
+  check(reconcile(s,review).variance===review.remaining,'Balance changed. Reconcile again.')
+  const asset=fund(review.financial)
+  if(review.remaining>0)post(asset,d.offset,amount)
+  else post(d.offset,asset,amount)
+  s.reviews={...s.reviews,[review.financial]:{...review,remaining:0}}
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -307,3 +325,8 @@ function settle(s,k,d,amount,post,adjust,fund){
  }
  s.orders={...s.orders,[d.order]:o}
 }
+
+groups.Reconciliation=['Weekly cash count','Bank reconciliation','Physical count','Adjust variance']
+forms['Weekly cash count']=['financial','actual']
+forms['Bank reconciliation']=['financial','actual']
+forms['Adjust variance']=['review','offset']

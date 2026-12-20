@@ -1,3 +1,4 @@
+import {cashLines,reconcile} from './finance.js'
 import {report,reports} from './finance.js'
 import {pdf,csv} from './export.js'
 import {financials} from './finance.js'
@@ -5,7 +6,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.1', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.2', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -224,8 +225,8 @@ function inputs(keys,d,table){
  const label=labels[k]||k[0].toUpperCase()+k.slice(1)
  const val=d[k]??({conversion:1,minimum:0,orders:1})[k]??''
  if(choices&&!(k==='sku'&&table==='Product'))return field(k,label,val,[['',optional?'None':'Select'],...choices],optional?'':'required')
- const numeric=['price','minimum','conversion','quantity','amount','orders'].includes(k)
- return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(['price','amount'].includes(k)?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
+ const numeric=['price','minimum','conversion','quantity','amount','orders','actual'].includes(k)
+ return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(['price','amount','actual'].includes(k)?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
  }).join('')
 }
 function catalogForm(k,d={}){
@@ -265,7 +266,9 @@ function todayLocal(){return new Date(Date.now()-new Date().getTimezoneOffset()*
 function operation(k,d={}){
  const sale=groups.Sales.includes(k)||k==='Online order'
  const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
- dialog(k,body+(sale?'<div id="basket">'+(d.items||[{}]).map(saleLine).join('')+'</div>'+btn('+ Product',()=>{$('#basket').insertAdjacentHTML('beforeend',saleLine());estimate()}):'')+'<p id="estimate"></p>',async x=>{
+ dialog(k,body+(sale?'<div id="basket">'+(d.items||[{}]).map(saleLine).join('')+'</div>'+btn('+ Product',()=>{$('#basket').insertAdjacentHTML('beforeend',saleLine());estimate()}):'')+'<div id="outstanding"></div><p id="estimate"></p>',async x=>{
+  if(isCount(k)){x.pending=new FormData(form).getAll('unmatched');delete x.unmatched;const r=reconcile(s,x);Object.assign(x,{book:r.book,variance:r.variance,transit:r.transit,amount:(Math.abs(r.variance)/100).toFixed(2)})}
+  if(k==='Adjust variance'){const r=Object.values(s.reviews).find(v=>v.id===x.review);x.amount=(Math.abs(r.remaining)/100).toFixed(2);x.date=r.date}
   if(k==='Physical count'){
    const old=stock(s,x.sku,x.channel)
    x.expected=String(old.quantity);x.valuation=String(old.value)
@@ -289,7 +292,8 @@ function operation(k,d={}){
   }
  }
  if(sale)$('#basket').onclick=e=>{if(e.target.closest('.cut')){e.target.closest('.saleLine').remove();estimate()}}
- form.oninput=estimate;estimate()
+ if(isCount(k)){form.oninput=e=>recPreview(form,k,['financial','date'].includes(e.target.name));recPreview(form,k,true)}else{form.oninput=estimate;estimate()}
+ if(k==='Adjust variance'){form.date.readOnly=true;form.review.onchange=()=>{const r=Object.values(s.reviews).find(v=>v.id===form.review.value);if(r)form.date.value=r.date}}
 }
 function activity(group){
  return (s.operations||[]).filter(o=>groups[group].includes(o.kind)).reverse().map(o=>row(o.data.name,o.kind+' · '+o.data.date,btn('Details',()=>dialog(o.kind,details(o.data)+describe({movements:o.movements}))))).join('')
@@ -373,6 +377,26 @@ function statement(title,table,dates=period){
 modules.push('Reports')
 views.Reports=()=>rangeButton()+field('report','Report',selected,reports)+statement(selected,report(s,selected,period.from,period.to))
 document.addEventListener('change',e=>{if(e.target.name==='report'){selected=e.target.value;draw()}})
+const isCount=k=>['Bank reconciliation','Weekly cash count'].includes(k)
+function recPreview(form,k,reset){
+ const d=Object.fromEntries(new FormData(form))
+ if(!d.financial)return
+ if(reset&&k==='Bank reconciliation'){
+  $('#outstanding').innerHTML='<p>Tick only items missing from the statement.</p>'+cashLines(s,d.financial,d.date).map(l=>'<label class="row"><input type="checkbox" name="unmatched" value="'+h(l.id)+'">'+h(l.date+' · '+l.name+' · '+money(l.value))+'</label>').join('')
+ }
+ d.pending=new FormData(form).getAll('unmatched')
+ const r=reconcile(s,d)
+ $('#estimate').textContent='Book '+money(r.book)+' · Outstanding '+money(r.transit)+' · Difference '+money(r.variance)
+}
+Object.assign(labels,{actual:'Count or statement balance',review:'Unresolved difference'})
+const fundName=id=>s.records['Financial account']?.[id]?.name||'Account'
+choices.review=()=>Object.values(s.reviews||{}).filter(r=>r.remaining).map(r=>[r.id,fundName(r.financial)+' · '+r.date+' · '+money(r.remaining)])
+summaries.Reconciliation=()=>'<h2>Latest checks</h2>'+rows(s,'Financial account').map(a=>{
+ const r=s.reviews?.[a.key]
+ if(!r)return row(a.name,'No count recorded')
+ const overdue=Date.parse(todayLocal())-Date.parse(r.date)>=7*86400000
+ return row(a.name,r.date+' · '+(r.remaining?money(r.remaining)+' difference':'Balanced')+(overdue?' · Review due':''),r.remaining?btn('Adjust',()=>operation('Adjust variance',{date:r.date,review:r.id}),'warn'):'')
+}).join('')+'<h2>Inventory discrepancies</h2>'+(s.operations||[]).filter(o=>o.kind==='Physical count'&&o.movements.length).map(o=>row(o.data.sku+' · '+o.data.date,'Count '+o.data.quantity+' · Change '+o.movements[0].qty+' · '+money(o.movements[0].value))).join('')
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

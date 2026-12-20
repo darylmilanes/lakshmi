@@ -23,3 +23,4 @@ td{padding:9px 5px;text-align:right;white-space:nowrap}
 td:first-child{text-align:left;white-space:normal;min-width:100px}
 tr:nth-child(odd){background:#f3f7f5}tr:first-child,tr:last-child{font-weight:650;color:#155c42}
 meter{accent-color:#155c42;min-width:30px}
+input[type=checkbox]{width:20px;min-width:20px;accent-color:#155c42;margin:0}
