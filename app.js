@@ -1,7 +1,8 @@
+import {catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.3', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.4', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -35,7 +36,7 @@ const row=(title,detail='',action='')=>'<article class="row"><div class="grow"><
 const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
 function go(p){modal.close();page=p;draw();scrollTo(0,0)}
 function menu(){
- dialog('Lakshmi · v'+version,(s.name?Object.entries({Workspace:['Home','Team','Drafts','Configuration'],Controls:['Approvals','Policies','Audit'],Accounting:['Journal','Ledger']}).map(([label,items])=>'<details '+(items.includes(page)?'open':'')+'><summary>'+label+'</summary>'+items.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'</details>').join(''):'')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()
+ dialog('Lakshmi · v'+version,(s.name?Object.entries({Operations:modules,Workspace:['Home','Team','Drafts','Configuration'],Controls:['Approvals','Policies','Audit'],Accounting:['Journal','Ledger']}).map(([label,items])=>'<details '+(items.includes(page)?'open':'')+'><summary>'+label+'</summary>'+items.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'</details>').join(''):'')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()
  const worker=reg?.installing
  if(worker)await new Promise(resolve=>{worker.onstatechange=()=>{if(['activated','redundant'].includes(worker.state))resolve()}})
  location.reload()})+btn('Sign out',logout))
@@ -82,7 +83,7 @@ function admin(id='',name=''){
 function home(){
  const volume=s.entries.reduce((sum,j)=>sum+cents(j.amount),0)
  
- return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators<p>'+s.entries.length+' posted journals · Debits '+money(volume)+' · Credits '+money(volume)+'</p></section><div class="grid">'+['Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
+ return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators<p>'+s.entries.length+' posted journals · Debits '+money(volume)+' · Credits '+money(volume)+'</p></section><div class="grid">'+[...modules,'Journal','Ledger','Approvals','Configuration'].map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
 }
 const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
 function draw(){
@@ -140,6 +141,8 @@ function decision(r){
  dialog(r.kind+' · '+r.state,(r.kind==='Journal'?describe({...r.data,lines:null})+journalDetails(r.data):describe(r.data))+'<p>'+h(r.reason)+'</p><small>Approved by '+h(r.votes.map(a=>s.admins[a]).join(', ')||'nobody yet')+'</small>'+controls)
 }
 function revise(r){
+ if(Object.hasOwn(catalog,r.kind))return catalogForm(r.kind,r.data)
+ if(r.kind==='CSV import')return importFile(r.data.table)
  if(r.kind==='Journal')return entry(r.data)
  if(schemas[r.kind])return edit(r.kind,r.data)
  if(r.kind==='Administrator')return admin(r.data.uid,r.data.name)
@@ -148,7 +151,7 @@ function revise(r){
 }
 views.Approvals=()=>requests().map(r=>row('#'+r.seq+' · '+r.kind+' · '+(r.data.name||r.data.target||r.data.reason||''),r.state+' · '+r.votes.length+'/'+r.required+' · '+(s.admins[r.actor]||'Former admin')+(r.followup?' · Follow-up '+new Date(r.followup).toLocaleString():''),btn('Review',()=>decision(r),'active'))).join('')||'<section>No requests yet.</section>'
 function policy(d={}){
- dialog('Approval policy',field('target','Activity',d.target,[...Object.keys(schemas),'Journal'])+field('count','Required votes · 0 means all eligible',d.count||0,'number')+field('threshold','Minimum amount · below this requires all',d.threshold||0,'number','required min="0" step=".01"'),x=>send('Policy',x),'Submit')
+ dialog('Approval policy',field('target','Activity',d.target,[...Object.keys(schemas),'Journal',...kinds()])+field('count','Required votes · 0 means all eligible',d.count||0,'number')+field('threshold','Minimum amount · below this requires all',d.threshold||0,'number','required min="0" step=".01"'),x=>send('Policy',x),'Submit')
 }
 function exception(d={}){
  dialog('Temporary absence',field('absent','Unavailable administrator',d.absent,Object.entries(s.admins).filter(([a])=>a!==uid))+field('reason','Reason',d.reason)+field('until','Until (local time)','','datetime-local'),x=>send('Exception',{...x,until:new Date(x.until).toISOString()}),'Submit')
@@ -201,6 +204,47 @@ function ledger(){
  return btn('New entry',()=>entry(),'primary')+btn('Journal',()=>go('Journal'))+btn('+ Account',()=>edit('Account'))+'<h2>Chart of accounts</h2>'+ (items.join('')||'<section>Add your accounts to begin.</section>')
 }
 views.Ledger=ledger
+const modules=['Products']
+function pick(k){
+ if(k==='sku')return rows(s,'Product').map(p=>[p.sku,p.sku+' · '+p.name+' '+p.variation])
+ if(k==='supplier')return options(s,'Supplier')
+ if(k==='channel')return options(s,'Sales channel')
+}
+const labels={price:'Selling price',variation:'Variation',conversion:'Base units per pack',minimum:'Low stock at',unit:'Base unit',pack:'Purchase unit',sku:'SKU'}
+function inputs(keys,d,table){
+ return keys.map(k=>{
+ const choices=pick(k), optional=['contact','notes','barcode','variation','brand','pack'].includes(k)||table==='Product'&&k==='supplier'
+ const label=labels[k]||k[0].toUpperCase()+k.slice(1)
+ const val=d[k]??({conversion:1,minimum:0})[k]??''
+ if(choices&&!(k==='sku'&&table==='Product'))return field(k,label,val,[['',optional?'None':'Select'],...choices],optional?'':'required')
+ const numeric=['price','minimum','conversion'].includes(k)
+ return field(k,label,val,numeric?'number':'text',(optional?'':'required ')+(numeric?'min="0" step="'+(k==='price'?'.01':'1')+'"':'maxlength="150"')+(table==='Product'&&d.key&&['sku','unit'].includes(k)?' readonly':''))
+ }).join('')
+}
+function catalogForm(k,d={}){
+ dialog(k,inputs(catalog[k],d,k),x=>send(k,{...x,key:d.key||crypto.randomUUID()}),'Submit')
+}
+function download(k,template){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([encodeCSV(template?{records:{}}:s,k)],{type:'text/csv;charset=utf-8'}))
+ a.download=k.toLowerCase()+(template?'-template':'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+function importFile(k){
+ dialog('Import '+k,'<p>UTF-8 CSV · up to 500 new records. Use existing supplier and channel names.</p><input required type="file" accept=".csv,text/csv"><div id="preview"></div>',async()=>{
+ const file=modal.querySelector('input').files[0]
+ check(file&&file.size<=500000,'Choose a CSV under 500 KB')
+ const data=parseCSV(s,k,await file.text())
+ if(confirm('Submit '+data.name+' for approval?'))await send('CSV import',data)
+ else throw Error('Import cancelled')
+ },'Submit batch')
+ modal.querySelector('input').onchange=async e=>{
+ try{const data=parseCSV(s,k,await e.target.files[0].text());$('#preview').innerHTML='<b>'+h(data.name)+'</b>'+data.rows.map(r=>row(r.sku||r.name,r.name||r.price)).join('');modal.querySelector('.error').textContent=''}catch(err){$('#preview').innerHTML='';error(err)}
+ }
+}
+views.Products=()=>Object.keys(catalog).map(k=>'<section><details '+(k==='Product'?'open':'')+'><summary>'+k+' · '+rows(s,k).length+'</summary>'+btn('+ Add',()=>catalogForm(k),'primary')+btn('Template',()=>download(k,true))+btn('Import',()=>importFile(k))+btn('Export',()=>download(k,false))+field('filter','Search','','search','')+'<div>'+rows(s,k).map(r=>row([r.sku,r.name,r.variation].filter(Boolean).join(' · '),k==='Supplier'?r.contact:(r.channel?s.records['Sales channel'][r.channel].name+' · ':'')+money(cents(r.price)),btn('Edit',()=>catalogForm(k,r)))).join('')+'</div></details></section>').join('')
+document.addEventListener('input',e=>{
+ if(e.target.name==='filter')for(const el of e.target.parentNode.nextElementSibling.children)el.style.display=el.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none'
+})
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{

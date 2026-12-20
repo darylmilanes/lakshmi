@@ -1,3 +1,4 @@
+import {operate,kinds} from './ops.js'
 export const check=(ok,message='Invalid entry')=>{if(!ok)throw Error(message)}
 export const valid=s=>typeof s==='string'&&!!s.trim()&&s.length<=150
 export function change(s,{kind,data:d}){
@@ -19,8 +20,9 @@ export function change(s,{kind,data:d}){
  s.records[kind]=list
  }
 }
-const types=['Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
+const types=[...kinds(),'Administrator','Business','Contributor','Responsibility','Financial account','Sales channel','Settings','Policy','Exception','Account','Journal']
 function enact(s,e){
+ if(kinds().includes(e.kind))return operate(s,e)
  const d=e.data
  if(e.kind==='Journal'){
  const total=totals(s,d)
