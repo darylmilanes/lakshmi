@@ -16,7 +16,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config,{postingURL} from './config.js'
 import {connect} from './cloud.js'
 import {apply,extend,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='3.3.5', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='3.3.6', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let synced=false,sending=false,cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={

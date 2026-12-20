@@ -60,7 +60,7 @@ section:has(>details),section.login,section.line,section.saleLine,.grid article:
 .hero small{color:#dbefe3}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(141px,100%),1fr));gap:7px}
 .grid article{margin:0;min-width:0}
-.grid article:has(>button){padding:0}
+.grid article:has(>button){margin:0;padding:0}
 .grid article button{width:100%;height:100%;padding:5px 8px}
 .grid article button svg{display:inline-block;vertical-align:middle;margin-right:5px}
 meter{min-width:35px;accent-color:var(--green)}
@@ -136,7 +136,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px monospace}
 @media(max-width:540px){dialog:not(.menu){bottom:var(--lift,0px)}}
 input[type=number]{appearance:textfield;-moz-appearance:textfield}
 input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none}
-.login{width:100%;max-width:390px;margin:clamp(0px,5dvh,56px) auto 0;padding:16px 20px 8px}
+main:has(>section.login){display:flex;flex-direction:column;min-height:100dvh;padding-block:calc(12px + var(--top)) calc(12px + var(--bottom))}
+section.login{width:100%;max-width:390px;margin:auto;padding:16px 20px 8px}
 .identity{text-align:center;margin-bottom:12px}
 .identity img{display:block;width:clamp(108px,17dvh,144px);height:auto;margin:0 auto 5px;border-radius:24%}
 .identity h1{margin:0 0 3px;font-size:21px}
@@ -151,7 +152,7 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
 .authActions button{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:46px;font-size:14px}
 .authActions .google{background:white;color:#1f1f1f;border:1px solid #747775;font-weight:500}
 .google svg{width:20px;height:20px;margin:0}
-@media(max-height:740px){.login{margin-top:0;padding-top:10px}.identity{margin-bottom:8px}.identity img{width:100px}}
+@media(max-height:740px){section.login{padding-top:10px}.identity{margin-bottom:8px}.identity img{width:100px}}
 .sandboxBar{display:flex;align-items:center;justify-content:space-between;gap:var(--text-gap);margin-block:4px 8px}
 .sandboxBar button{flex:none;font-size:12px}
 .sandboxBar small{min-width:0}
