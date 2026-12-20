@@ -1,3 +1,4 @@
+import {signInMethods} from './signin.js'
 import config,{postingURL} from './config.js'
 export async function connect(ready){
  const sdk=name=>import('https://www.gstatic.com/firebasejs/10.14.1/firebase-'+name+'.js')
@@ -5,9 +6,7 @@ export async function connect(ready){
  const app=base.initializeApp(config), auth=a.getAuth(app), db=f.getFirestore(app)
  const events=f.collection(db,'events'),head=f.doc(db,'books/main')
  const api={
- login:(email,password)=>a.signInWithEmailAndPassword(auth,email,password),
- reset:email=>a.sendPasswordResetEmail(auth,email),
- logout:()=>a.signOut(auth),
+ ...signInMethods(a,auth),
  watch:(cb,fail)=>{
   let count=0,initial=true,previous=''
   return f.onSnapshot(f.query(events,f.orderBy('seq')),{includeMetadataChanges:true},snap=>{

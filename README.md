@@ -1,4 +1,4 @@
-# Lakshmi Books · v3.0
+# Lakshmi Books · v3.1
 
 Mobile-first shared books for one business per Firebase project. Serve the repository root over HTTPS or localhost. No build step. Practice mode uses browser storage, simulated administrators and no Firebase credentials. Never enter real data in practice mode.
 
@@ -14,7 +14,7 @@ Mobile-first shared books for one business per Firebase project. Serve the repos
 
 Use an isolated trusted origin for financial testing. Pages under the same host share browser storage. Do not publish private keys, credentials or business data.
 
-1. Create a dedicated Firebase project and web app. Enable email/password sign-in, authorize the host, create administrator login accounts, and create Firestore. Set the default export of config.js to the web app's public configuration object. Never use service account credentials here.
+1. Create a dedicated Firebase project and web app. Enable Email/Password and Google sign-in, authorize the host, create administrator login accounts, and create Firestore. The public web configuration for lakshmi-f2ccd is in config.js. Never use service account credentials here.
 2. Publish firestore.rules to that project before connecting clients. In the Firebase console create document access/team with an array field uids containing only the first administrator's Firebase UID. Configure the posting mode from RELEASE.md before signing in to create the workspace.
 3. In Team, request each additional administrator using their exact Firebase UID. After activation add that UID to access/team through the console. The console list controls raw data access. The trusted service also prunes removed administrators on posting. For departures revoke console access and disable authentication promptly in addition to removing the person in Team. Verify revocation independently, especially in pilot mode.
 4. Serve from main at the root using GitHub Pages or another HTTPS host. Verify authentication, a denied outsider read and write, concurrent requests, sign-out, and offline recovery on the actual devices before operational use. Run node --test for local accounting checks.
@@ -52,7 +52,7 @@ These controls are applied by the client event replay engine. Shared Firebase ru
 
 ## v2.5 to v3.0
 
-See [Release and deployment checks](RELEASE.md) before configuring shared access. The source defaults to local practice books. No live tenant is bundled.
+See [Release and deployment checks](RELEASE.md) before configuring shared access. The source defaults to local practice books. The Firebase web client is configured. The trusted posting URL is unset.
 
 - Planning compares approved monthly, quarterly and annual targets with actuals through the dashboard end date. Cash reserves, expense limits and margin targets are advisory. A new reference revises the target for that metric, period and expense account.
 - Insights estimates break-even sales using operating expenses divided by gross margin rate. ROI divides period earnings by contributions and reinvestments through period end. Product and channel views use operational sales and returns. Channel fees are deducted at channel level.
@@ -60,3 +60,9 @@ See [Release and deployment checks](RELEASE.md) before configuring shared access
 - Data exports passphrase-encrypted event archives. Keep a secure independent copy of the passphrase. Recovery validates history and opens a separate read-only session. It does not restore Firebase, passwords or local drafts. History shows configuration as of an event.
 - Product CSV accepts reordered template headers, semicolon and tab delimiters. Add rejects duplicates. Merge matches exact SKU, case-insensitive supplier name, or SKU plus channel. Full rows replace matches. Conflicting changes need a fresh import. Import suppliers first.
 - Synchronization processes new shared events incrementally after initial loading. Server authorization still reads the full history. This is intended for small books. Measure reads, latency and storage in staging.
+
+## v3.1 sign-in
+
+Firebase Authentication must have Email/Password and Google enabled. In Settings → Authorized domains, add each actual host without a protocol, path or port. Check darylmilanes.com, www.darylmilanes.com and darylmilanes.github.io only where used. The Firebase auth handler remains on lakshmi-f2ccd.firebaseapp.com. Google opens directly from a tap using the Firebase popup flow. Allow popups or use email sign-in if the browser blocks them.
+
+A Google login does not grant book access. Check the user's Firebase UID in Authentication and follow the shared setup for granting access. Test both methods on the deployed HTTPS site and on an installed iPhone PWA. Verify account selection, cancellation, sign-out, session restoration and denial of an unlisted user.

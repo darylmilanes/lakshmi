@@ -36,3 +36,4 @@ input:focus,select:focus,textarea:focus{outline:1px solid #58846c}
 @media (min-width:760px){main{padding-inline:24px}.grid{grid-template-columns:repeat(4,minmax(0,1fr))}nav button{font-size:13px}.sheet td{padding:12px}dialog:not(.menu){width:min(600px,90vw)}}
 @media (max-width:380px){main,header{padding-inline:10px}section,article{padding:12px}.row{flex-wrap:wrap}.row .grow{flex-basis:105px}nav{gap:0}.row label{flex:1 1 90px}.row button{padding-inline:7px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+.login .google{display:block;width:100%;margin:10px 0 16px;background:white;box-shadow:inset 0 0 0 1px #b9ccc0}.login .google:hover{background:#edf6f0}
