@@ -186,6 +186,20 @@ function transact(s,e){
    else post(item.account,fund(d.financial),amount)
    s.open={...s.open,[item.id]:{...item,remaining:item.remaining-amount}}
   }
+ }else if(groups.Sales.includes(k)||k==='Online order'){
+  lookup(s,'Sales channel',d.channel)
+  if(k==='Consolidated sale')integer(d.orders)
+  check(lookup(s,'Account',d.revenue).type==='Revenue'&&lookup(s,'Account',d.cogs).type==='Cost of sales','Check sales accounts')
+  const quoted=quote(s,d)
+  check(quoted.amount===d.amount&&quoted.items.every((l,i)=>l.price===d.items[i].price),'Prices changed. Resubmit with updated pricing.')
+  const sold=quoted.items.map(l=>{
+   const cost=adjust(l.sku,d.channel,-Number(l.quantity))
+   const inventory=stock(s,l.sku,d.channel).inventory
+   post(d.cogs,inventory,cost)
+   return {...l,cost,inventory}
+  })
+  if(k==='Online order')recordOrder(s,e,sold,amount,post)
+  else post(fund(d.financial),d.revenue,amount)
  }else throw Error('Unknown operation')
  if(lines.length){
   const j={date:d.date,name:d.name,lines,id:e.id,number:'JE-'+d.date.slice(0,4)+'-'+String(e.seq).padStart(6,'0')}
@@ -220,3 +234,22 @@ Object.assign(forms,{
  'Liquidate advance':['advanceId','expense','amount'],
  'Return advance':['advanceId','financial','amount']
 })
+
+groups.Sales=['Individual sale','Consolidated sale']
+const saleFields=['channel','financial','revenue','cogs']
+forms['Individual sale']=saleFields
+forms['Consolidated sale']=[...saleFields,'orders']
+export function quote(s,d){
+ check(Array.isArray(d.items)&&d.items.length&&d.items.length<=500,'Add 1–500 product lines')
+ let total=0
+ const items=d.items.map(l=>{
+  const p=product(s,l.sku)
+  check(p,'Choose a product')
+  const qty=integer(l.quantity),unit=cents(price(s,l.sku,d.channel))
+  check(unit>0,'Set a positive price first')
+  total+=unit*qty
+  return {sku:l.sku,quantity:String(qty),price:decimal(unit)}
+ })
+ check(Number.isSafeInteger(total),'Sale amount too large')
+ return {items,amount:decimal(total)}
+}

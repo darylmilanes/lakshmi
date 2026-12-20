@@ -1,8 +1,8 @@
-import {balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
+import {quote,balance,groups,stock,catalog,forms,kinds,rows,options,product,price,encodeCSV,parseCSV} from './ops.js'
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='1.7', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='1.8', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -261,24 +261,32 @@ function extraOptions(k){
 }
 function todayLocal(){return new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}
 function operation(k,d={}){
+ const sale=groups.Sales.includes(k)||k==='Online order'
  const body=field('date','Date',d.date||todayLocal(),'date')+field('name','Unique reference',d.name)+inputs(forms[k],d,k)
- dialog(k,body+'<p id="estimate"></p>',async x=>{
+ dialog(k,body+(sale?'<div id="basket">'+(d.items||[{}]).map(saleLine).join('')+'</div>'+btn('+ Product',()=>{$('#basket').insertAdjacentHTML('beforeend',saleLine());estimate()}):'')+'<p id="estimate"></p>',async x=>{
   if(k==='Physical count'){
    const old=stock(s,x.sku,x.channel)
    x.expected=String(old.quantity);x.valuation=String(old.value)
   }
   if(k==='Contribution')x.beneficiary=s.records.Contributor[x.contributor].admin||''
   if(x.claim||x.advanceId)x.beneficiary=s.open[x.claim||x.advanceId].party
+  if(sale)Object.assign(x,quote(s,{...x,items:readItems()}))
   await send(k,x)
  },'Submit')
  const form=modal.querySelector('form')
  function estimate(){
   const x=Object.fromEntries(new FormData(form)),p=product(s,x.sku)
+  if(sale){
+   const items=readItems()
+   modal.querySelectorAll('.saleLine').forEach((el,i)=>{const l=items[i];el.querySelector('small').textContent=l.sku&&x.channel?money(cents(price(s,l.sku,x.channel)))+' each · '+stock(s,l.sku,x.channel).quantity+' on hand':''})
+   try{$('#estimate').textContent='Total '+money(cents(quote(s,{...x,items}).amount))}catch{$('#estimate').textContent='Choose a product and quantity'}
+  }
   if(p&&x.channel){
    const old=stock(s,x.sku,x.channel)
    $('#estimate').textContent=old.quantity+' '+p.unit+' available · '+p.conversion+' per pack'+(k==='Physical count'?' · Variance '+(+x.quantity-old.quantity):'')
   }
  }
+ if(sale)$('#basket').onclick=e=>{if(e.target.closest('.cut')){e.target.closest('.saleLine').remove();estimate()}}
  form.oninput=estimate;estimate()
 }
 function activity(group){
@@ -314,6 +322,15 @@ Object.assign(choices,{expense:'Expense',payable:'Liability',advance:'Asset'})
 for(const type of ['bill','claim','advanceId'])choices[type]=()=>Object.values(s.open||{}).filter(x=>x.type===type&&x.remaining).map(x=>[x.id,x.ref+' · '+party(x)+' · '+money(x.remaining)])
 Object.assign(labels,{payable:'Payables account',advanceId:'Outstanding advance',due:'Due date',advance:'Advance asset'})
 summaries.Spending=()=>'<h2>Outstanding balances</h2>'+(Object.values(s.open||{}).filter(x=>x.remaining).map(x=>row(x.ref+' · '+party(x),money(x.remaining)+' · '+(x.type==='advanceId'?'Advance':x.type)+' '+x.due)).join('')||'<small>All settled</small>')
+Object.assign(choices,{revenue:'Revenue',cogs:'Cost of sales'})
+Object.assign(labels,{orders:'Order count',revenue:'Revenue account',cogs:'COGS account'})
+summaries.Sales=()=>'<section>Approved sales · '+money((s.operations||[]).filter(o=>groups.Sales.includes(o.kind)).reduce((n,o)=>n+cents(o.data.amount),0))+'</section>'
+function saleLine(l={}){
+ return '<section class="saleLine">'+field('item','Product',l.sku,[['','Select'],...pick('sku')])+field('qty','Base units',l.quantity||1,'number','required min="1" step="1"')+'<small></small>'+btn('Remove line',()=>{},'danger cut')+'</section>'
+}
+function readItems(){
+ return [...modal.querySelectorAll('.saleLine')].map(el=>({sku:el.querySelector('select').value,quantity:el.querySelector('input').value}))
+}
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{
