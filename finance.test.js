@@ -101,3 +101,11 @@ test('month end schedule, duplicate prevention and atomic batch voting',()=>{
  for(const a of ['b','c'])event('Batch approval',{ids:[one,two]},a)
  assert.equal(financials(s).cash,15400)
 })
+import {archive,recover} from './backup.js'
+test('encrypted backup restores validated events and rejects a wrong passphrase',async()=>{
+ const events=[{kind:'Setup',data:{name:'Books',currency:'PHP',person:'Tester'},actor:'a',id:'first',seq:1,at:1}]
+ const file=await archive(events,'sample password')
+ const bytes=await file.arrayBuffer()
+ assert.equal((await recover(bytes,'sample password')).state.name,'Books')
+ await assert.rejects(recover(bytes,'wrong password'))
+})

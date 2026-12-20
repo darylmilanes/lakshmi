@@ -101,3 +101,10 @@ test('approved targets, channel contribution and returned units',()=>{
  assert.equal(r.roi,-12)
  assert.equal(r.breakEven,3653)
 })
+test('CSV reordered headers, merge approval and changed-row checks',()=>{
+ const d=parseCSV(s,'Price','price;sku;channel\n8;001;online','Merge')
+ assert.equal(Object.keys(d.previous).length,1)
+ run('CSV import',d)
+ assert.equal(price(s,'001','online'),'8')
+ assert.throws(()=>run('CSV import',d))
+})

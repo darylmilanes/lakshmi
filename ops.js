@@ -41,7 +41,11 @@ export function operate(s,e){
  if(k==='CSV import'){
   check(Object.hasOwn(catalog,d.table)&&Array.isArray(d.rows)&&d.rows.length>0&&d.rows.length<=500,'Import 1–500 rows')
   d.rows.forEach((r,i)=>{
-   try{check(!next.records[d.table]?.[r.key],'Existing row');saveRecord(next,d.table,r)}
+   try{
+    const old=next.records[d.table]?.[r.key]
+    if(old)check(d.mode==='Merge'&&d.previous?.[r.key]===JSON.stringify(catalog[d.table].map(f=>old[f])),'Existing or changed row')
+    saveRecord(next,d.table,r)
+   }
    catch(err){throw Error('Row '+(i+2)+' · '+err.message)}
   })
  }else if(Object.hasOwn(catalog,k))saveRecord(next,k,d)
@@ -53,30 +57,42 @@ export function encodeCSV(s,k){
  const escape=x=>'"'+String(x??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"'
  return '\ufeff'+[keys.join(','),...rows(s,k).map(r=>keys.map(f=>escape(['supplier','channel'].includes(f)&&r[f]?lookup(s,f==='supplier'?'Supplier':'Sales channel',r[f]).name:r[f])).join(','))].join('\r\n')+'\r\n'
 }
-export function parseCSV(s,k,input){
+export function parseCSV(s,k,input,mode='Add'){
  const table=[],keys=catalog[k]
  let row=[],value='',quoted=false
  const src=input.replace(/^\ufeff/,'')+'\n'
+ const separator=src.split('\n')[0].includes(';')?';':src.split('\n')[0].includes('\t')?'\t':','
  for(let i=0;i<src.length;i++){
   const c=src[i]
   if(c==='"'){
    if(quoted&&src[i+1]==='"'){value+='"';i++}else quoted=!quoted
-  }else if(!quoted&&(c===','||c==='\n')){
+  }else if(!quoted&&(c===separator||c==='\n')){
    row.push(value.trim());value=''
    if(c==='\n'){if(row.some(Boolean))table.push(row);row=[]}
   }else value+=c
  }
- check(!quoted&&JSON.stringify(table.shift())===JSON.stringify(keys),'Use the exact template columns')
- const data={table:k,name:k+' · '+table.length+' rows',rows:table.map((values,i)=>{
+ const header=table.shift()?.map(x=>x.toLowerCase().replaceAll(' ','_'))
+ check(!quoted&&header?.length===keys.length&&keys.every(k=>header.includes(k)),'Use all template columns once')
+ const previous={},seen=new Set()
+ const data={table:k,mode,previous,name:k+' · '+table.length+' rows',rows:table.map((values,i)=>{
   check(values.length===keys.length,'Wrong column count at row '+(i+2))
   const r={key:crypto.randomUUID()}
   keys.forEach((f,j)=>{
-   r[f]=values[j].replace(/^'(?=[=+@\-])/,'')
+   r[f]=values[header.indexOf(f)].replace(/^'(?=[=+@\-])/,'')
    if(['supplier','channel'].includes(f)&&r[f]){
     const matches=rows(s,f==='supplier'?'Supplier':'Sales channel').filter(x=>x.name===r[f])
     check(matches.length===1,'Row '+(i+2)+' · unknown or ambiguous '+f);r[f]=matches[0].key
    }
-  });return r
+  })
+  if(mode==='Merge'){
+   const old=rows(s,k).find(x=>k==='Supplier'?x.name.toLowerCase()===r.name.toLowerCase():x.sku===r.sku&&(k!=='Price'||x.channel===r.channel))
+   if(old){
+    check(!seen.has(old.key),'Duplicate record at row '+(i+2))
+    seen.add(old.key);r.key=old.key
+    previous[r.key]=JSON.stringify(keys.map(f=>old[f]))
+   }
+  }
+  return r
  })}
  operate({...s},{kind:'CSV import',data})
  return data

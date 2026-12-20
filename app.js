@@ -1,3 +1,4 @@
+import {archive,recover} from './backup.js'
 import {alerts,upcoming} from './planning.js'
 import {insights} from './planning.js'
 import {measures} from './planning.js'
@@ -11,7 +12,7 @@ import {outstanding,quote,balance,groups,stock,catalog,forms,kinds,rows,options,
 import config from './config.js'
 import {connect} from './cloud.js'
 import {apply,replay,check,totals,cents,eligibleNow} from './engine.js'
-const version='2.7', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+const version='2.8', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
@@ -55,6 +56,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
 navigator.serviceWorker?.register('./sw.js')
 const localKey='lakshmi.practice'
 async function send(kind,data){
+ check(!recovery,'Read-only recovery copy')
  const event={actor:uid,kind,data,at:Date.now(),seq:events.length+1,id:crypto.randomUUID()}
  apply(replay(events),event)
  if(practice){
@@ -66,8 +68,9 @@ async function send(kind,data){
 }
 function load(list){events=list;s=replay(events);draw()}
 function login(){
+ recovery=false
  uid=null;practice=false;events=[];s=null;page='Home';modal.close();$('header').innerHTML=$('nav').innerHTML=''
- main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error"></p>'+(config?'<form>'+field('email','Email','','email')+field('password','Password','','password')+'<button class="primary">Sign in</button>'+btn('Reset password',async()=>{await cloud.reset($('[name=email]').value);toast('Check your inbox')})+'</form>':'<p>Shared workspace awaits Firebase setup.</p>')+btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+'<small>Practice data stays in this browser.</small></section>'
+ main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error"></p>'+(config?'<form>'+field('email','Email','','email')+field('password','Password','','password')+'<button class="primary">Sign in</button>'+btn('Reset password',async()=>{await cloud.reset($('[name=email]').value);toast('Check your inbox')})+'</form>':'<p>Shared workspace awaits Firebase setup.</p>')+btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+btn('Restore backup',restoreDialog)+'<small>Practice data stays in this browser.</small></section>'
  if($('form'))$('form').onsubmit=async e=>{e.preventDefault();try{await cloud.login(e.target.email.value,e.target.password.value)}catch(err){error(err)}}
 }
 async function logout(){stop?.();if(cloud){localStorage.removeItem('lakshmi.cache.'+config.projectId+'.'+uid);await cloud.logout()};login()}
@@ -77,9 +80,11 @@ async function draftStore(value){
  return new Promise((resolve,reject)=>{const t=db.transaction('drafts',value?'readwrite':'readonly'),store=t.objectStore('drafts'),r=value?store.put(value,key):store.get(key);t.oncomplete=()=>resolve(r.result||[]);t.onabort=()=>reject(t.error)})
 }
 function note(d={},id=-1){
+ check(!recovery,'Read-only recovery copy')
  dialog('Local draft',field('name','Title',d.name)+'<label>Notes<textarea name="body" rows="6">'+h(d.body)+'</textarea></label>',async data=>{let a=await draftStore();a[id<0?a.length:id]=data;await draftStore(a);toast('Saved on device')})
 }
 async function drafts(){
+ if(recovery)return
  const a=await draftStore()
  if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>d.journal?entry(d.journal):note(d,i))+btn('Delete',async()=>{if(confirm('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
 }
@@ -99,12 +104,12 @@ function draw(){
  if(!uid||!s)return
  if(s.name&&!Object.hasOwn(s.admins,uid))modal.close()
  if(!modal.open)actions=[]
- $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(practice?'Practice':'Shared')+'</small>'
+ $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(recovery?'Recovery':practice?'Practice':'Shared')+'</small>'
  $('nav').innerHTML=''
  if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
  if(!Object.hasOwn(s.admins,uid)){main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
  $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
- const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+ const pending=requests().filter(r=>r.state==='Pending').length;main.innerHTML=(recovery?btn('Read-only · Exit recovery',()=>location.reload(),'warn'):'')+(pending&&page!=='Approvals'?btn(pending+' pending approvals',()=>go('Approvals'),'warn'):'')+'<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
 }
 const schemas={
  Business:{name:'Business name',structure:'Registration type',start:['Opening date','date'],industry:'Industry'},
@@ -246,15 +251,17 @@ function download(k,template){
  a.download=k.toLowerCase()+(template?'-template':'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 }
 function importFile(k){
- dialog('Import '+k,'<p>UTF-8 CSV · up to 500 new records. Use existing supplier and channel names.</p><input required type="file" accept=".csv,text/csv"><div id="preview"></div>',async()=>{
+ dialog('Import '+k,'<p>UTF-8 CSV · up to 500 rows. Merge replaces matched records by SKU, supplier name or SKU and channel. Use existing supplier and channel names.</p>'+field('mode','Import mode','Add',['Add','Merge'])+'<input required type="file" accept=".csv,text/csv,.tsv"><div id="preview"></div>',async()=>{
  const file=modal.querySelector('input').files[0]
  check(file&&file.size<=500000,'Choose a CSV under 500 KB')
- const data=parseCSV(s,k,await file.text())
- if(confirm('Submit '+data.name+' for approval?'))await send('CSV import',data)
+ const data=parseCSV(s,k,await file.text(),modal.querySelector('select').value)
+ if(confirm('Submit '+data.name+' including '+Object.keys(data.previous).length+' replacements?'))await send('CSV import',data)
  else throw Error('Import cancelled')
  },'Submit batch')
- modal.querySelector('input').onchange=async e=>{
- try{const data=parseCSV(s,k,await e.target.files[0].text());$('#preview').innerHTML='<b>'+h(data.name)+'</b>'+data.rows.map(r=>row(r.sku||r.name,r.name||r.price)).join('');modal.querySelector('.error').textContent=''}catch(err){$('#preview').innerHTML='';error(err)}
+ modal.querySelector('form').onchange=async ()=>{
+ const file=modal.querySelector('input').files[0]
+ if(!file)return
+ try{check(file.size<=500000,'Choose a CSV under 500 KB');const data=parseCSV(s,k,await file.text(),modal.querySelector('select').value);$('#preview').innerHTML='<b>'+h(data.name)+'</b>'+data.rows.map(r=>row((data.previous[r.key]?'Update · ':'New · ')+(r.sku||r.name),r.price||r.name)).join('');modal.querySelector('.error').textContent=''}catch(err){$('#preview').innerHTML='';error(err)}
  }
 }
 views.Products=()=>Object.keys(catalog).map(k=>'<section><details '+(k==='Product'?'open':'')+'><summary>'+k+' · '+rows(s,k).length+'</summary>'+btn('+ Add',()=>catalogForm(k),'primary')+btn('Template',()=>download(k,true))+btn('Import',()=>importFile(k))+btn('Export',()=>download(k,false))+field('filter','Search','','search','')+'<div>'+rows(s,k).map(r=>row([r.sku,r.name,r.variation].filter(Boolean).join(' · '),k==='Supplier'?r.contact:(r.channel?s.records['Sales channel'][r.channel].name+' · ':'')+money(cents(r.price)),btn('Edit',()=>catalogForm(k,r)))).join('')+'</div></details></section>').join('')
@@ -498,12 +505,39 @@ function automationBadge(){
  const today=todayLocal(),count=upcoming(s,today).length+alerts(s,today).length
  return count?btn(count+' reminders and alerts',()=>go('Automation'),'warn'):''
 }
+modules.push('Data')
+function backupDialog(){
+ dialog('Encrypted backup','<p>Includes the shared event history, excluding passwords and local drafts. Keep the passphrase separately.</p>'+field('secret','Passphrase · 12 or more characters','','password')+field('repeat','Repeat passphrase','','password'),async d=>{
+  check(d.secret===d.repeat,'Passphrases differ')
+  const blob=await archive(events,d.secret)
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob)
+  a.download='books-'+todayLocal()+'-'+events.length+'.lakshmi';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ },'Download')
+}
+let recovery=false
+function restoreDialog(){
+ dialog('Restore separate copy','<p>Open an isolated, read-only copy for this session. This will not overwrite any books.</p><input type="file" aria-label="Backup" required>'+field('secret','Backup passphrase','','password'),async d=>{
+  const f=modal.querySelector('input[type=file]').files[0]
+  const b=await recover(await f.arrayBuffer(),d.secret)
+  check(confirm('Open '+b.state.name+' · '+b.events.length+' events · '+b.state.entries.length+' journals · '+b.created+'?'),'Cancelled')
+  stop?.();recovery=true;practice=false;uid=Object.keys(b.state.admins)[0];page='Home';load(b.events)
+ },'Verify and open')
+}
+function historyView(){
+ dialog('Configuration history',field('revision','State after event',String(events.length),events.slice().reverse().map(e=>[String(e.seq),'#'+e.seq+' · '+e.kind+' · '+new Date(e.at).toLocaleDateString()]))+'<div id="historical"></div>')
+ function show(){
+  const a=replay(events.slice(0,Number(modal.querySelector('select').value)))
+  $('#historical').innerHTML=Object.entries({Business:a.name,Administrators:a.admins,Policies:a.policies,Targets:a.targets,Links:a.funds,Schedules:a.schedules,...a.records}).map(([k,v])=>'<details><summary>'+h(k)+'</summary><pre>'+h(JSON.stringify(v,null,2))+'</pre></details>').join('')
+ }
+ modal.querySelector('select').onchange=show;show()
+}
+views.Data=()=>'<section>'+btn('Export encrypted backup',backupDialog,'primary')+btn('Restore separate copy',restoreDialog)+btn('Configuration history',historyView)+'</section>'+btn('CSV import and export',()=>go('Products'))
 window.ononline=window.onoffline=()=>draw()
 login()
 if(config)connect((user,api)=>{
  cloud=api
  stop?.()
- if(!user){if(!practice)login();return}
+ if(recovery)return; if(!user){if(!practice)login();return}
  uid=user.uid;practice=false
  const key='lakshmi.cache.'+config.projectId+'.'+uid
  if(!navigator.onLine&&localStorage.getItem(key))load(JSON.parse(localStorage.getItem(key)))
