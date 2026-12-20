@@ -1,0 +1,100 @@
+import config from './config.js'
+import {connect} from './cloud.js'
+import {apply,replay,check} from './engine.js'
+const version='1.0', $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
+let cloud,stop,uid,events=[],s,page='Home',practice=false,install,timer
+const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
+const icons={Menu:'M3 6h18M3 12h18M3 18h18',Home:'M3 11L12 3l9 8v10h-7v-7h-4v7H3Z',Drafts:'M5 3h14v18H5ZM8 8h8M8 13h6',Team:'M12 8a4 4 0 1 0 0 .1M2 21v-3q0-5 6-5t6 5v3M16 5q6 3 0 6M17 14q5 1 5 7',Approvals:'M3 12l6 6L21 5',Ledger:'M12 6Q6 3 2 5v14q6-2 10 1 5-3 10-1V5q-5-2-10 1v14',Close:'M5 5l14 14M19 5L5 19'}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'
+let actions=[]
+function btn(label,fn,cls='',title=''){
+ const id=actions.push(fn)-1
+ return '<button type="button" class="'+cls+'" data-i="'+id+'" '+(title?'aria-label="'+title+'"':'')+'>'+label+'</button>'
+}
+function error(e){const el=modal.open?modal.querySelector('.error'):$('.error')||$('output');(el||$('output')).textContent=e.message||e}
+document.onclick=async e=>{
+ if(e.target===modal&&e.clientX>modal.getBoundingClientRect().right)modal.close()
+ const b=e.target.closest('[data-i]');if(!b)return
+ b.disabled=true;try{await actions[b.dataset.i]()}catch(e){error(e)}finally{b.disabled=false}
+}
+function toast(t){clearTimeout(timer);$('output').textContent=t;timer=setTimeout(()=>$('output').textContent='',3000)}
+function field(k,label,value='',type='text',extra='required'){
+ const attr=' name="'+k+'" '+extra
+ return '<label>'+h(label)+(Array.isArray(type)?'<select'+attr+'>'+type.map(o=>{let [v,l]=Array.isArray(o)?o:[o,o];return '<option value="'+h(v)+'" '+(value===v?'selected':'')+'>'+h(l)+'</option>'}).join('')+'</select>':'<input type="'+type+'" value="'+h(value)+'"'+attr+'>')+'</label>'
+}
+function dialog(title,body,save,label='Save'){
+ modal.className=''
+ modal.innerHTML='<div class="row"><h2 class="grow">'+h(title)+'</h2>'+btn(icon('Close'),()=>modal.close(),'','Close')+'</div><form>'+body+'<p class="error" role="alert"></p>'+(save?'<footer class="row">'+btn('Cancel',()=>modal.close())+'<button class="primary">'+label+'</button></footer>':'')+'</form>'
+ modal.showModal()
+ modal.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const b=e.submitter;if(b)b.disabled=true
+ try{await save(Object.fromEntries(new FormData(e.target)));modal.close();draw()}catch(err){error(err)}finally{if(b)b.disabled=false}
+ }
+}
+const row=(title,detail='',action='')=>'<article class="row"><div class="grow"><strong>'+h(title)+'</strong><small>'+h(detail)+'</small></div>'+action+'</article>'
+const menus=['Home','Team','Drafts'],tabs=['Home','Team','Drafts']
+function go(p){modal.close();page=p;draw();scrollTo(0,0)}
+function menu(){
+ dialog('Lakshmi · v'+version,menus.map(p=>btn(p,()=>go(p),p===page?'active':'')).join('')+'<hr>'+btn('Install app',async()=>{if(install){await install.prompt();install=null}else dialog('Install app','On iPhone, tap Share → Add to Home Screen. On Android, open the browser menu → Install app.')})+btn('Refresh app',async()=>{check(navigator.onLine,'Connect to refresh');await navigator.serviceWorker.getRegistration().then(r=>r?.update());location.reload()})+btn('Sign out',logout))
+ modal.className='menu'
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e})
+navigator.serviceWorker?.register('./sw.js')
+const localKey='lakshmi.practice'
+async function send(kind,data){
+ const event={actor:uid,kind,data}
+ apply(replay(events),event)
+ if(practice){
+ check((JSON.parse(localStorage.getItem(localKey)||'[]')).length===events.length,'Refresh to see recent changes')
+ const next=[...events,{...event,id:crypto.randomUUID(),at:Date.now(),seq:events.length+1}]
+ localStorage.setItem(localKey,JSON.stringify(next));load(next)
+ }else{check(navigator.onLine&&cloud,'Connect to submit');await cloud.append(event,events.length)}
+ toast('Saved')
+}
+function load(list){events=list;s=replay(events);draw()}
+function login(){
+ uid=null;practice=false;events=[];s=null;page='Home';modal.close();$('header').innerHTML=$('nav').innerHTML=''
+ main.innerHTML='<section class="login"><img src="icon-192.png" width="64" alt=""><h1>Lakshmi Books</h1><small>Accounting workspace · v'+version+'</small><p class="error"></p>'+(config?'<form>'+field('email','Email','','email')+field('password','Password','','password')+'<button class="primary">Sign in</button>'+btn('Reset password',async()=>{await cloud.reset($('[name=email]').value);toast('Check your inbox')})+'</form>':'<p>Shared workspace awaits Firebase setup.</p>')+btn('Open practice books',()=>{stop?.();practice=true;uid='demo';load(JSON.parse(localStorage.getItem(localKey)||'[]'))},'active')+'<small>Practice data stays in this browser.</small></section>'
+ if($('form'))$('form').onsubmit=async e=>{e.preventDefault();try{await cloud.login(e.target.email.value,e.target.password.value)}catch(err){error(err)}}
+}
+async function logout(){stop?.();if(cloud)await cloud.logout();login()}
+const dbp=new Promise((resolve,reject)=>{const r=indexedDB.open('lakshmi.notes',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+async function draftStore(value){
+ const db=await dbp,key=(practice?'local':config.projectId)+':'+uid
+ return new Promise((resolve,reject)=>{const t=db.transaction('drafts',value?'readwrite':'readonly'),store=t.objectStore('drafts'),r=value?store.put(value,key):store.get(key);t.oncomplete=()=>resolve(r.result||[]);t.onabort=()=>reject(t.error)})
+}
+function note(d={},id=-1){
+ dialog('Local draft',field('name','Title',d.name)+'<label>Notes<textarea name="body" rows="6">'+h(d.body)+'</textarea></label>',async data=>{let a=await draftStore();a[id<0?a.length:id]=data;await draftStore(a);toast('Saved on device')})
+}
+async function drafts(){
+ const a=await draftStore()
+ if(page==='Drafts'&&uid)$('#notes').innerHTML=a.map((d,i)=>row(d.name,d.body,btn('Edit',()=>note(d,i))+btn('Delete',async()=>{if(confirm('Delete local draft?')){a.splice(i,1);await draftStore(a);draw()}},'danger'))).join('')||'<p>No local drafts yet.</p>'
+}
+function team(){
+ return btn('Add administrator',()=>admin(),'primary')+Object.entries(s.admins).map(([id,n])=>row(n,id===uid?'You · Equal administrator':'Administrator',btn('Manage',()=>admin(id,n))+(practice&&id!==uid?btn('Switch',()=>{uid=id;draw()}):''))).join('')
+}
+function admin(id='',name=''){
+ dialog('Administrator',field('uid',practice?'Practice ID':'Firebase user UID',id,'text',id?'readonly':'required')+field('name','Full name',name)+field('status','Access','Active',id?['Active','Remove']:['Active']),d=>send('Administrator',d))
+}
+function home(){
+ return '<section class="hero"><small>WORKSPACE</small><b>'+h(s.name)+'</b>'+h(s.currency)+' · '+Object.keys(s.admins).length+' administrators</section><div class="grid">'+menus.slice(1).map(p=>'<article>'+btn((icons[p]?icon(p):'')+p,()=>go(p))+'</article>').join('')+'</div>'
+}
+const views={Home:home,Team:team,Drafts:()=>{drafts();return btn('New draft',()=>note(),'primary')+'<p>On this device only</p><div id="notes"></div>'}}
+function draw(){
+ if(!uid||!s)return
+ if(!modal.open)actions=[]
+ $('header').innerHTML=btn(icon('Menu'),menu,'','Menu')+'<img src="icon-192.png" width="38" alt=""><strong>'+h(s.name||'Lakshmi Books')+'</strong><small>'+(!navigator.onLine?'Offline · ':'')+(practice?'Practice':'Shared')+'</small>'
+ $('nav').innerHTML=''
+ if(!s.name){main.innerHTML='<section><h1>Set up your books</h1><p>Start with your business and first administrator.</p>'+btn('Create workspace',()=>dialog('Business setup',field('name','Business name')+field('person','Your full name')+field('currency','Currency code','PHP','text','required pattern="[A-Z]{3}"'),d=>send('Setup',d)),'primary')+'</section>';return}
+ if(!Object.hasOwn(s.admins,uid)){main.innerHTML='<section>Ask an administrator to activate your user ID. '+btn('Sign out',logout)+'</section>';return}
+ $('nav').innerHTML=tabs.map(p=>btn(icon(p)+p,()=>go(p),p===page?'active':'')).join('')
+ main.innerHTML='<div class="row"><h1 class="grow">'+h(page==='Home'?'Hello, '+s.admins[uid].split(' ')[0]:page)+'</h1></div>'+views[page]()
+}
+window.ononline=window.onoffline=()=>draw()
+login()
+if(config)connect(user=>{
+ stop?.()
+ if(!user)return login()
+ uid=user.uid;practice=false
+ stop=cloud.watch(load,error)
+}).then(c=>cloud=c).catch(error)

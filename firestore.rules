@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function allowed() {
+   return request.auth != null && request.auth.uid in get(/databases/$(database)/documents/access/team).data.uids;
+  }
+  match /books/main {
+   allow read: if allowed();
+   allow create, update: if allowed()
+    && request.resource.data.keys().hasOnly(['seq','last'])
+    && request.resource.data.seq == (exists(/databases/$(database)/documents/books/main) ? resource.data.seq+1 : 1)
+    && !exists(/databases/$(database)/documents/events/$(request.resource.data.last))
+    && getAfter(/databases/$(database)/documents/events/$(request.resource.data.last)).data.seq == request.resource.data.seq;
+  }
+  match /events/{id} {
+   allow read: if allowed();
+   allow create: if allowed() && request.resource.data.actor == request.auth.uid
+    && request.resource.data.at == request.time
+    && request.resource.data.seq is int
+    && getAfter(/databases/$(database)/documents/books/main).data.last == id
+    && getAfter(/databases/$(database)/documents/books/main).data.seq == request.resource.data.seq;
+  }
+ }
+}
